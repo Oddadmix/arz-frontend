@@ -54,3 +54,69 @@ def validate_vocab(text: str, source: str = "") -> None:
             f"symbols outside Kokoro vocab {bad!r} in phonemes {text!r} "
             f"(from input {excerpt!r})"
         )
+
+
+# ── Strict TTS token set (tiny_voca ``text.py``) ──────────────────────────────
+# The Egyptian TTS has 25 consonants and 12 vowels (6 qualities x short/long),
+# plus the stress marks, which ride on the next vowel as a feature. Kokoro's
+# 178-symbol table above is far wider: an English ``ɪ ə ʊ ɹ ŋ θ`` passes
+# ``validate_vocab`` but is ``<unk>`` to the TTS. ``validate_tts_tokens`` is
+# the gate the pipeline enforces.
+TTS_CONSONANTS = (
+    "b", "t", "d", "k", "ɡ", "q", "ʔ", "f", "v", "p", "s", "z", "ʃ", "ʒ",
+    "x", "ɣ", "ħ", "ʕ", "h", "m", "n", "l", "r", "w", "j",
+)
+TTS_VOWELS = ("a", "aː", "i", "iː", "u", "uː", "e", "eː", "o", "oː", "ɑ", "ɑː")
+TTS_STRESS = ("ˈ", "ˌ")
+TTS_TOKENS = frozenset(TTS_CONSONANTS + TTS_VOWELS + TTS_STRESS)
+_TTS_VOWEL_CHARS = frozenset("aiueoɑ")
+_TTS_CONSONANT_CHARS = frozenset(TTS_CONSONANTS)
+TTS_CHARS = frozenset("".join(TTS_TOKENS)) | {" "}
+
+
+def tts_tokens(ipa: str) -> list:
+    """Split *ipa* into TTS tokens (``ː`` joins its vowel; space is a word
+    boundary and is not returned). Raises ValueError on anything else.
+
+    Only the canonical spelling is accepted: a long vowel is ``Vː`` and a
+    geminate is ``CC`` (the front end never emits ``Cː``), and a stress mark
+    must be followed by a vowel of the same word.
+    """
+    out = []
+    for word in ipa.split(" "):
+        if not word:
+            continue
+        i, n = 0, len(word)
+        while i < n:
+            ch = word[i]
+            if ch in TTS_STRESS:
+                if i + 1 >= n or word[i + 1] not in _TTS_VOWEL_CHARS:
+                    raise ValueError(f"stress mark not before a vowel in {word!r}")
+                out.append(ch)
+                i += 1
+            elif ch in _TTS_VOWEL_CHARS:
+                if i + 1 < n and word[i + 1] == "ː":
+                    out.append(ch + "ː")
+                    i += 2
+                else:
+                    out.append(ch)
+                    i += 1
+            elif ch in _TTS_CONSONANT_CHARS:
+                if i + 1 < n and word[i + 1] == "ː":
+                    raise ValueError(f"length mark after a consonant in {word!r}")
+                out.append(ch)
+                i += 1
+            else:
+                raise ValueError(f"symbol {ch!r} is not a TTS token (in {word!r})")
+    return out
+
+
+def validate_tts_tokens(text: str, source: str = "") -> None:
+    """Raise ValueError unless *text* is made only of TTS tokens and spaces."""
+    try:
+        tts_tokens(text)
+    except ValueError as e:
+        excerpt = (source[:80] + "…") if len(source) > 80 else source
+        raise ValueError(f"{e} -- phonemes {text!r} (from input {excerpt!r})") from None
+    if "  " in text or text != text.strip():
+        raise ValueError(f"irregular spacing in phonemes {text!r}")

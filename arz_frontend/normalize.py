@@ -31,6 +31,9 @@ Order of the text passes (each depends on the ones before it):
  11. particles       lone ال joins its word; a bare ب/ل/و/ف/ك/ع before a word
                      is bi/li/wi/fa/ka/ʕa; any other lone letter is its name
  12. clauses         split at ، ؛ ؟ ? ! . … : ; , (pauses; sandhi stops there)
+ 13. variants        a spelling the voice misreads is read as its attested
+                     variant: a dropped hamza (الا إلا, الارض الأرض, الان
+                     الآن), a final ى for ي (ماشى ماشي); see tools/gen_variants.py
 
 Numbers and Latin words become *slots*: one private-use character standing
 for a pre-phonemized word list, so the Arabic regexes after that pass see a
@@ -44,6 +47,7 @@ from dataclasses import dataclass, field
 
 from . import latin as L
 from . import numbers as N
+from .variants import VARIANTS
 
 # ── character classes ───────────────────────────────────────────────────────
 AR = "\u0621-\u063A\u0641-\u064A\u067E\u0686\u0698\u06A4\u06AF"   # + پ چ ژ ڤ گ
@@ -889,7 +893,8 @@ def _units(clause, slots):
                 i += len(ph)
                 break
         else:
-            units.append(Unit(w, display=w))
+            # a spelling variant the voice misreads (الا -> إلا, ماشى -> ماشي)
+            units.append(Unit(VARIANTS.get(w, w), display=w))
             i += 1
     return units
 

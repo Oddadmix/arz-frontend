@@ -49,6 +49,26 @@ __all__ = [
 # (بحبكِ bˈaħbki, كتبتِ katbˈati): it is read by the gender pass and
 # stripped from what espeak sees
 _SUFFIX_HARAKA = re.compile("(?<=[كت])[َُِْ]$")
+# espeak's article rule reads ال + one letter as "the letter X" (الى
+# ʔilʔalif mɑʔsˤuːrɑ, الا ʔilˈalif, الة ʔiltaːʔ mɑrbuːtˤɑ): a word is never
+# spelled, it is re-read with the hamza / final ي it lost
+_LETTER_NAME_IPA = re.compile(r"(?:^|ʔ|l)ˈ?alif$|mɑʔsˤˈuːrɑ|mamdˈuːda|mɑrbˈuːtˤ?ɑ")
+_BARE_ALEF = re.compile("^((?:و|ف|ب|ك|ل)?(?:ال|لل)?)ا")
+
+
+def _respellings(word):
+    """Spellings to try for a word espeak spelled out, most likely first."""
+    out = []
+    m = _BARE_ALEF.match(word)
+    if m:
+        out += [word[:m.end() - 1] + h + word[m.end():] for h in "آإأ"]
+    if word.endswith("ى"):
+        out.append(word[:-1] + "ي")
+    if word.endswith("ة"):
+        out += [x[:-1] + "ه" for x in [word] + out]
+    return out
+
+
 _ARTICLE_HAMZA = re.compile("^(?:و|ف|ب|ك)?(?:ال|لل)[أإآ]")
 _ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ])")
 # after these a perfect-looking word is a noun (فيه قطع, من غير شغل)
@@ -494,7 +514,18 @@ class EgyptianG2P:
                             if u.future:
                                 u.raw = u.raw[1:]          # espeak reads the host verb
                             keys.append(u.raw)
-        raws = iter(self._raw(keys))
+        raws = self._raw(keys)
+        spelled = {k for k, r in zip(keys, raws) if len(k) > 1 and any(_LETTER_NAME_IPA.search(w) for w in r.split())}
+        if spelled:
+            fixed = {}
+            for k in spelled:
+                for alt in _respellings(k):
+                    r = self._raw([alt])[0]
+                    if not any(_LETTER_NAME_IPA.search(w) for w in r.split()):
+                        fixed[k] = r
+                        break
+            raws = [fixed.get(k, r) for k, r in zip(keys, raws)]
+        raws = iter(raws)
         for g in analyses:
             for a in g:
                 for units in a.clauses:

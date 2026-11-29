@@ -1167,3 +1167,29 @@ class TestLaughterAndElongation(PinCase):
             # kept doubled: ل, ن (a stem nn + ني), a word-initial run, a two-letter interjection
             ("اللللي", "ʔˈilli"), ("مجننني", "miɡˈanni"), ("مممممكن", "mˈumkin"), ("هممم", "hˈamm"),
         ])
+
+
+# ── spelling variants (round 3) ─────────────────────────────────────────────
+class TestSpellingVariants(PinCase):
+    def test_hamza_less_function_words(self):
+        # espeak reads ال + one letter as the letter's name (الى ʔilʔalif mɑʔsˤuːrɑ)
+        self.check([
+            ("روحت الى البيت", "rˈoħt ʔˈila lbˈeːt"), ("مفيش الا هو", "mafˈiːʃ ʔˈilla hˈuwwa"),
+            ("الان خلاص", "ʔilʔˈaːn xɑlˈɑːs"), ("لانه تعبان", "laʔˈinnu taʕbˈaːn"),
+            ("الارض", "ʔilʔˈɑrd"), ("اغنية", "ʔuɣnˈija"), ("الة", "ʔˈaːla"),
+        ])
+
+    def test_final_alef_maqsura_for_ya(self):
+        self.check([("ماشى يا عم", "mˈaːʃi jˈa ʕˈamm"), ("عندى مشكلة", "ʕˈandi muʃkˈila")])
+
+    def test_words_of_their_own_are_kept(self):
+        # a name, a 2fs imperative, an imperative, the preposition beside the name
+        self.check([("يا منى", "jˈa mˈuna"), ("تعالي هنا", "taʕˈaːli hˈina"),
+                    ("اشرب الشاي", "ʔˈiʃrab iʃʃˈaːj"), ("علي جه", "ʕˈali ɡˈeh"),
+                    ("على فكرة", "ʕˈala fˈikra")])
+
+    def test_never_spelled_out(self):
+        # an unknown ال + letter is re-read with the hamza it lost, not as a letter name
+        for t in ("فالى", "بالة", "الالة", "والا"):
+            with self.subTest(t=t):
+                self.assertNotRegex(g2p()(t), "alif|mɑʔsˤ|mɑrbˈuːt")

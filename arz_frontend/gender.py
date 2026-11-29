@@ -1265,6 +1265,11 @@ def word_senses(seq, lex=None):
             out[i] = re.sub("bard$", "birid", ipa)
         elif w in ("حاجة", "حاجه") and prev == "يا":
             out[i] = re.sub("ħaːɡa$", "ħaɡɡa", ipa)
+        elif w in ("بيه", "وبيه") and re.search("biːh$", ipa) and (prev in ("يا", "باشا") or
+                                                                  prev in MALE_NAMES or prev.startswith("ال")):
+            out[i] = re.sub("biːh$", "beːh", ipa)          # يا بيه, أحمد بيه: the title bey
+        elif w == "معلم" and prev == "يا":
+            out[i] = re.sub("m[ou]ʕallim$", "meʕallim", ipa)    # يا معلم: the master, not the teacher
         elif re.match("^[\u0621-\u064A]ا[\u0621-\u064A]{2}ه$", w) and re.search("[aɑ]$", ipa):
             # إنت اللي كاتبه؟ a participle + ه after a masculine subject is
             # + -u "it" (katbu), not the feminine participle katba

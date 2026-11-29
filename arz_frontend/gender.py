@@ -527,6 +527,21 @@ def dative_li_host(w, lex=None):
     return bool(re.match(r"^(?:و|ف)?(?:ب|ه|م|ما)?ت[\u0621-\u064A]{2,}ل$", host)) or host in ("قول", "شيل")
 
 
+def _imp_fs_like(w, lex):
+    """w is an ms imperative + the fs ـي (روحي, اسألي, قومي), whatever else
+    the spelling may be (روحي my soul, اسألي ask-me)."""
+    from .lexicon import IMPMS, NOUN, NPOSS, ADJF, ADJM, ADJP
+    if w in FEM_FORMS:
+        return True
+    if lex is None or not w.endswith("ي") or len(w) < 3 or lex.tag(w) & (NOUN | NPOSS | ADJF | ADJM | ADJP):
+        return False                # (عيني عيني: my eye)
+    if lex.is_ambiguous(w) and (lex.default_kind(w) or ("",))[0] not in ("imp", "impf", "perf"):
+        return False                # the voice's reading is a noun (عيني ʕeːni)
+    h = w[:-1]
+    return bool(lex.tag(h) & IMPMS) or lex.is_ambiguous(h) and any(
+        f.tense == "imp" and f.person == "ms" and not f.clitics for _, fl in lex.form_rows(h) for f in fl)
+
+
 def _is_2fs_form(w, lex=None):
     """How surely w is an explicitly 2fs word: 1 (a 2fs form of the paradigm
     lexicon, a ـكي pronoun, the listed forms), 0.5 (a 2fs verb + ي whose
@@ -625,6 +640,8 @@ def addressee_cues(words, lex=None, qmarks=None):
                     nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_masc_adj(nxt2, lex):
                 masc += 2
         f2 = _is_2fs_form(w, lex)
+        if not prev and nxt and _imp_fs_like(w, lex) and _imp_fs_like(nxt, lex):
+            fem += 1                    # روحي اسألي, قومي نامي: two fs imperatives in a row
         if f2:
             fem += f2
         elif prev in _ADDR_ADJ_BEFORE and prev not in SECOND_PRON and prev not in FEM_PRON \
@@ -953,6 +970,10 @@ def plan(seq, addressee, lex=None):
                                           and len(words[j - 1]) > 3 and not _is_fem_adj(words[j - 1], lex)
                                           and words[j - 1] not in _TIME_NOUNS):
                 return "3fs"
+            if same_clause(j - 1, i) and w.startswith("ال") and words[j - 1] not in _HUMAN_PL \
+                    and _BROKEN_PL.match(words[j - 1]) and j == i - 1 \
+                    and (j - 1 == 0 or not same_clause(j - 2, i) or words[j - 2] in _CLAUSE_OPEN):
+                return "3fs"            # أسعار الخضار ارتفعت: a non-human plural head
             if _is_fem_subject(w, lex, strict=not opens, opening=opens):
                 return "3fs"
             if opens and j == i - 1 and w in FEMALE_NAMES and not w.startswith("ال") \

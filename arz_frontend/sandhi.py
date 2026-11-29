@@ -57,6 +57,7 @@ TYPE_HEADS = frozenset("""
 بطولة بطوله ضربة ضربه جريمة جريمه طريقة طريقه بطريقة صفقة صفقه عينة عينه تأشيرة تاشيرة
 مقابلة مقابله شعبة شعبه سلسلة سلسله قناة إدارة ادارة سرعة سرعه عمولة فقرة فقره حلقة حلقه
 مكالمة مكالمه وظيفة وظيفه درجة درجه براءة لمدة بمدة بنسبة كورة كوره ماكينة ماكينه بقيادة
+جامعة جامعه
 """.split())
 _VERBISH = frozenset("استنى استني استنوا اقعد اقعدي نام نامي ارتاح ارتاحي اصبر اصبري خليك خليكي".split())
 # heads that take -it before a number (سنة 2020, صفحة 5, دقيقة 90)
@@ -216,7 +217,8 @@ def construct_state(units, lex=None):
                 or " " in w:
             continue                    # (a lexicon phrase -- كل سنة -- is not a head)
         last = u.ipa[-1]
-        if not re.search(r"[aɑ]$", last) or re.search(r"[aɑ]ː$", last):
+        aah = bool(re.search(r"[aɑ]ːh$", last)) and w.endswith("ة")   # صلاة, حياة: -aːt in construct
+        if not aah and (not re.search(r"[aɑ]$", last) or re.search(r"[aɑ]ː$", last)):
             continue
         if w.endswith("ه") and (len(w) <= 3 or _VERB_PREFIX.match(w)):
             continue                    # هيجيله, لسه: ه is the 3ms suffix or part of a particle
@@ -270,7 +272,9 @@ def construct_state(units, lex=None):
                 and n not in DEF_ADVERBS and not _bad_partner(n, lex)
         else:
             ok = False
-        if ok:
+        if ok and aah:
+            u.ipa[-1] = last[:-1] + "t"          # صلاة الجمعة sɑlɑːt, حياة الناس ħajaːt
+        elif ok:
             # -it; -et after ħ / ʕ or an emphatic, as the voice writes the
             # possessed form (جامعتي ɡamʕeti, شنطتي ʃɑnteti, شركتنا ʃirkitna)
             low = re.search(r"[ħʕ][aɑ]$", last) or re.search("[صضطظ][ةه]$", w)

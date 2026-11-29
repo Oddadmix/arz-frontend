@@ -301,7 +301,7 @@ class EgyptianG2P:
                 rows = lex.rows(j["w"])
                 if rows:
                     j["first"] = "[[" + lexicon.spread(rows[0][0]) + "]]"
-                    need.append(j["first"])
+                    need += ["[[" + lexicon.spread(r) + "]]" for r, _ in rows]
         said = dict(zip(need, self._raw(need))) if need else {}
 
         def plain(x):
@@ -313,9 +313,21 @@ class EgyptianG2P:
         for j in jobs:
             # a homograph job: only when the voice's default reading is the
             # lexicon's first row (not a reading of another spelling)
-            if j.get("form") and j["w"] not in lex.shadda_only and \
-                    not (j.get("first") and close(plain(said.get(j["first"], "")), j["u"].ipa[0])):
-                j["mn"] = None
+            if j.get("form"):
+                rows = lex.rows(j["w"])
+                # (the voice's own row, "voice:default" alone, is no paradigm form)
+                near = [r for r, f in rows if f.strip() != "voice:default" and
+                        close(plain(said.get("[[" + lexicon.spread(r) + "]]", "")), j["u"].ipa[0])]
+                if j["t"].form == "perf":
+                    # the noun -> verb switch only: espeak said none of the verb rows
+                    if near:
+                        j["mn"] = None
+                elif j["w"] not in lex.shadda_only and near and rows[0][0] not in near and \
+                        not (lex.voice_is_other(j["w"]) and rows[1:] and any(r in near for r, _ in rows[1:2])):
+                    j["mn"] = None              # espeak said another row's word
+                elif j["w"] not in lex.shadda_only and not near and \
+                        not (j["t"].form == "imp" and re.search("ني$", j["w"])):
+                    j["mn"] = None              # espeak said a noun: only a verb-only form (علمني) switches
         for j in jobs:
             if not j.get("cands"):
                 continue

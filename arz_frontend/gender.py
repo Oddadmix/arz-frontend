@@ -1161,6 +1161,13 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
         kind = lex.default_kind(w)
         if kind is None:
             continue
+        noun_read = kind == ("voice", "")
+        if noun_read:
+            # the voice says another word; the paradigm rows are verbs
+            fr = next((fl for _, fl in lex.form_rows(w) if fl), None)
+            if not fr:
+                continue
+            kind = (fr[0].tense, fr[0].person)
         prev = words[i - 1] if i and clause_of[i - 1] == clause_of[i] else ""
         nxt = words[i + 1] if i + 1 < n and clause_of[i + 1] == clause_of[i] else ""
         if kind[0] == "imp":
@@ -1169,10 +1176,16 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
             continue
         # a lemma the voice reads as a noun (فكر fikr, صور suwar, درس dars):
         # the verb after a masculine subject (هو فكر, أحمد صور الفيديو)
-        if w in lex.shadda_only:
-            if pron_person(prev) == "3ms":
-                out[i].form = "perf"            # هو فكر fakkar (espeak: the noun fikr)
-            elif (not prev or prev in _IMP_OPENERS) and addressed and nxt and not pron_person(nxt):
+        # a lemma the voice may read as a noun (فكر fikr, علم ʕilm; its verb rows
+        # are the generator's shadow readings): after هو the verb, opening an
+        # addressed clause the imperative. The pipeline applies "perf" only
+        # when espeak's reading is none of the rows (it said the noun).
+        if kind[0] == "perf" and kind[1] == "3ms" and pron_person(prev) == "3ms":
+            out[i].form = "perf"
+            continue
+        if w in lex.shadda_only or noun_read:
+            if (not prev or prev in _IMP_OPENERS) and (addressed or k_words) and nxt and not pron_person(nxt) \
+                    and w not in _IMPERSONAL:
                 out[i].form = "imp"             # فكر كويس يا ابني
             continue
         opening = not prev or prev in _IMP_OPENERS

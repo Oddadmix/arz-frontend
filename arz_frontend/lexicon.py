@@ -36,6 +36,9 @@ import subprocess
 import sys
 import threading
 
+# ambiguous.tsv (since 7e23445f) lists the voice's own reading first, as the
+# feature "voice:default" (alone when it is not a paradigm form: فكر fikr)
+_VOICE = "voice:"
 _PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)|:imp\.|:impf\.1s")
 _SHADDA = re.compile("[\u064B-\u0652]")
 _TOK = re.compile(r"s\[|t\[|z\[|dH|gH|a\.|i\.|u\.|.")
@@ -118,7 +121,7 @@ def _cache_dir():
 
 
 # bump when _tags changes: the cached dump is keyed on it too
-_TAGS_VERSION = "tags-8"
+_TAGS_VERSION = "tags-9"
 # run in the tree's tools-arz: every candidate of every generated spelling
 _ALL_CANDIDATES = """
 import sys
@@ -325,7 +328,7 @@ class Lexicon:
                 m = -1
                 for _, feats in rows:
                     for x in feats.split(","):
-                        if ":" in x:
+                        if ":" in x and not x.strip().startswith(_VOICE):
                             m &= _tags(x.strip())
                 if m > 0:
                     tags[s] = m
@@ -385,15 +388,25 @@ class Lexicon:
 
     def form_rows(self, spelling):
         """[(mnemonic, [Feature, ...])] of an ambiguous spelling."""
-        return [(r, [Feature(x.strip()) for x in f.split(",") if ":" in x]) for r, f in self.rows(spelling)]
+        return [(r, [Feature(x.strip()) for x in f.split(",") if ":" in x and not x.strip().startswith(_VOICE)])
+                for r, f in self.rows(spelling)]
 
     def default_kind(self, spelling):
-        """(tense, person) of the voice's first reading, or None."""
+        """(tense, person) of the voice's first reading; ("voice", "") when that
+        reading is no paradigm form (the voice says another word: فكر fikr);
+        None when unknown."""
         rs = self.form_rows(spelling)
-        if not rs or not rs[0][1]:
+        if not rs:
             return None
+        if not rs[0][1]:
+            return ("voice", "") if "voice:default" in self.rows(spelling)[0][1] else None
         f = rs[0][1][0]
         return f.tense, f.person
+
+    def voice_is_other(self, spelling):
+        """True when the voice's own reading of an ambiguous spelling is not
+        one of its paradigm forms (فكر: the noun fikr, beside the verb rows)."""
+        return self.default_kind(spelling) == ("voice", "")
 
     def alternative_form(self, spelling, tense, persons, base=None):
         """The mnemonic of a reading with tense ``tense`` (imp / impf / perf)
@@ -405,10 +418,16 @@ class Lexicon:
             return None
         row = next((r for r in rs if r[0] == base), rs[0]) if base else rs[0]
         if not row[1]:
-            return None
-        d = row[1][0]
-        if any(f.tense == tense and f.person in persons for f in row[1]):
-            return None
+            # the voice's own reading is no paradigm form (شد ʃad:, فكر fikr):
+            # the clitics of the first paradigm row
+            first = next((r for r in rs if r[1]), None)
+            if first is None:
+                return None
+            d = first[1][0]
+        else:
+            d = row[1][0]
+            if any(f.tense == tense and f.person in persons for f in row[1]):
+                return None
         for r, fl in rs:
             for f in fl:
                 if f.tense == tense and f.person in persons and _same_clitics(f, d) and r != row[0]:
@@ -436,7 +455,7 @@ class Lexicon:
         if not rs:
             return None
         row = next((r for r in rs if r[0] == base), rs[0]) if base else rs[0]
-        default = [Feature(x.strip()) for x in row[1].split(",") if ":" in x]
+        default = [Feature(x.strip()) for x in row[1].split(",") if ":" in x and not x.strip().startswith(_VOICE)]
         wants = [f.with_person(person, addressee) for f in default
                  if not person or (f.tense == "perf" and f.person in ("1s", "2ms"))]
         if not wants:

@@ -210,11 +210,13 @@ def construct_state(units, lex=None):
             # حصة رسم, تورتة شوكولاتة, هدية عيد ميلاد: a head naming a kind of
             # thing before a bare noun that is not an adjective or a verb
             # (a masculine adjective cannot agree with the feminine head: حصة
-            # عربي is the Arabic lesson)
+            # عربي is the Arabic lesson; a bare 3ms lemma is its noun here: حصة رسم)
             ok = len(n) >= 2 and not n.startswith(("و", "ف", "ب", "ل")) \
                 and (not _is_adjective(n, lex) or re.search("ي$", n) and not re.search("[ةه]$", n)) \
-                and not re.search("(?:ية|يه|ين)$", n) and not verb_person(n, lex) \
-                and not (lex is not None and lex.is_ambiguous(n)) and n not in DEF_ADVERBS
+                and not re.search("(?:ية|يه|ين)$", n) and verb_person(n, lex) in (None, "3ms") \
+                and not (lex is not None and lex.is_ambiguous(n) and not lex.voice_is_other(n)
+                         and (lex.default_kind(n) or ("",))[0] in ("perf", "impf", "imp")) \
+                and n not in DEF_ADVERBS
         else:
             ok = False
         if ok:

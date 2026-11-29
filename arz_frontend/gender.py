@@ -912,8 +912,12 @@ def plan(seq, addressee, lex=None):
             pw = words[j - 1] if same_clause(j - 1, i) else ""
             opens = not pw or pw in _CLAUSE_OPEN or pw in _ADVERBS or \
                 (len(pw) > 3 and pw[0] in "وف" and pw[1:] in _ADVERBS)
-            # the head of a construct decides (مرات خالي, بنت عمي, أم أحمد)
-            if same_clause(j - 1, i) and words[j - 1] in _FEM_HEADS:
+            # the head of a construct decides (مرات خالي, بنت عمي, أم أحمد,
+            # مدرسة ابني, شركة أبويا)
+            if same_clause(j - 1, i) and (words[j - 1] in _FEM_HEADS or
+                                          re.search("[ة]$", words[j - 1]) and not words[j - 1].startswith("ال")
+                                          and len(words[j - 1]) > 3 and not _is_fem_adj(words[j - 1], lex)
+                                          and words[j - 1] not in _TIME_NOUNS):
                 return "3fs"
             if _is_fem_subject(w, lex, strict=not opens, opening=opens):
                 return "3fs"

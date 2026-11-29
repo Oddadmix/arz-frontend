@@ -1,0 +1,65 @@
+# sentence	target word	expected IPA (no stress marks)	cue
+# My own sentences (not from any eval set). 3fs perfect -it, 2fs, 1s/2ms default.
+هي كتبت الجواب امبارح	كتبت	katabit	subj_hiya
+مامتي عملت أكل حلو	عملت	ʕamalit	subj_noun
+البنت فهمت الدرس كويس	فهمت	fihmit	subj_noun
+اتصلت البنت بيا الصبح	اتصلت	ʔittɑsɑlit	vs_animate
+سارة كتبتلي رسالة طويلة	كتبتلي	katabitli	subj_name
+مامتي راحت السوق واشترت خضار	واشترت	wiʃtarit	topic
+وصلت أختي من السفر امبارح	وصلت	weslit	vs_animate
+هي مفهمتش حاجة خالص	مفهمتش	mafhimitʃ	subj_hiya_neg
+أنا كتبت الجواب	كتبت	katabt	subj_1s
+إنت عملت إيه النهارده؟	عملت	ʕamalt	subj_2ms
+شربت القهوة وكتبت الجواب	وكتبت	wukatabt	none
+قعدت تعيط طول الليل	قعدت	ʔaʕadit	next_verb_t
+قعدت أعيط طول الليل	قعدت	ʔaʕadt	next_verb_1s
+إنتي كتبت الجواب؟	كتبت	katabti	pron_inti
+يا سلمى، عملت إيه في الامتحان؟	عملت	ʕamalti	voc_fem
+هي كتبته امبارح بالليل	كتبته	katabitu	subj_hiya_clitic
+البنت اللي ساكنة جنبنا اتجوزت	اتجوزت	ʔitɡawwizit	rel
+نجحت بنتي في الامتحان	نجحت	niɡħet	vs_kin
+مراتي طبخت ملوخية النهارده	طبخت	tɑbɑxit	subj_kin
+خالتي شافتني في الشارع وسلمت عليا	وسلمت	wusallimit	topic
+هي قالتلي إنها هتيجي بكرة	قالتلي	ʔalitli	unamb
+أختي اتخرجت السنة اللي فاتت	اتخرجت	ʔitxarraɡit	subj_kin
+أنا صحيت بدري ولبست وخرجت	وخرجت	wuxaraɡt	narr_1s
+أنا صحيت بدري ولبست وخرجت	ولبست	wulibist	narr_1s
+فاطمة دخلت المطبخ وعملت شاي	وعملت	woʕamalit	topic_name
+جارتنا اتصلت بينا امبارح	اتصلت	ʔittɑsɑlit	subj_noun
+هي لسه مخلصتش شغلها	مخلصتش	mɑxɑllɑsetʃ	subj_hiya_neg
+البنت كتبت الجواب وبعتته	وبعتته	wubaʕatitu	topic_clitic
+مريم كلمتني الصبح	كلمتني	kallimitni	subj_name_clitic
+هي سابت الشغل وقعدت في البيت	وقعدت	wuʔaʕadit	topic
+الحكومة أعلنت القرار امبارح	أعلنت	ʔaʕlanit	subj_inst
+أعلنت الوزارة القرار امبارح	أعلنت	ʔaʕlanit	vs_inst
+كتبت الرسالة وبعتها	كتبت	katabt	none
+رجعت البيت متأخر	رجعت	riɡeʕt	none
+لما مامتي رجعت من الشغل نامت	رجعت	riɡʕet	subj_noun_lamma
+العربية وقفت فجأة في نص الطريق	وقفت	wiʔfit	subj_def
+# 2fs
+يا مريم، إنت فين؟	إنت	ʔinti	voc_fem
+يا ماما، وحشتيني أوي	أوي	ʔawi	voc_fem
+شكلك تعبانة النهارده	شكلك	ʃaklik	agree_fem
+يا حبيبتي، أنا بحبك	بحبك	baħebbik	voc_fem
+عاملة إيه؟ إزيك	إزيك	ʔizzajjik	agree_fem
+يا منى، تعالي هنا عايز أقولك حاجة	أقولك	ʔaʔullik	voc_fem
+يا مدام، حضرتك محتاجة حاجة؟	حضرتك	ħɑdritik	voc_fem
+يا دكتورة، ممكن أسألك سؤال؟	أسألك	ʔasʔalik	voc_fem
+إنت جاهزة؟ يلا بينا نمشي	إنت	ʔinti	agree_fem
+إنت لسه تعبانة؟ خلي بالك من نفسك	نفسك	nafsik	agree_fem
+مالك يا نهى؟ مين زعلك؟	زعلك	zaʕalik	voc_fem
+إنتي مبسوطة؟ أنا عايز أشوفك	أشوفك	ʔaʃuːfik	pron_inti
+يا ياسمين، قلتلك مية مرة	قلتلك	ʔultilik	voc_fem
+يا بنتي، ربنا يخليكي ويحفظك	ويحفظك	wujeħfɑzik	explicit
+لو تعبانة روحي ارتاحي وأنا هكلمك بعدين	هكلمك	hakallimik	agree_fem
+يا أستاذة، الورق بتاعك جاهز	بتاعك	bitaːʕik	voc_fem
+يا رحاب، نسيت شنطتك هنا	نسيت	nisiːti	voc_fem
+يا رحاب، نسيت شنطتك هنا	شنطتك	ʃɑnɑttik	voc_fem
+مريم، عملتي الواجب؟ عايز أشوفه معاك	معاك	maʕaːki	start_voc
+# masculine / none
+يا أحمد، عندك حق	عندك	ʕandak	voc_masc
+إنت تعبان؟ مالك	مالك	maːlak	agree_masc
+إزيك يا باشا، عامل إيه؟	إزيك	ʔizzajjak	voc_masc
+عندك حق في كلامك	كلامك	kalaːmak	none
+يا عم، قلتلك مش هينفع	قلتلك	ʔultilak	voc_masc
+يا محمد، عملت إيه في الشغل؟	عملت	ʕamalt	voc_masc

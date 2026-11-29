@@ -1,0 +1,382 @@
+"""What the espeak fork's paradigm lexicon knows about a spelling.
+
+The ``arz`` voice of the fork carries a generated paradigm lexicon
+(``tools-arz/paradigms.py``: every person, gender and clitic of ~2,600 verbs
+and ~1,150 adjectives). Two of its products matter here:
+
+* ``tools-arz/lexicon/ambiguous.tsv`` -- every spelling the generator can read
+  more than one way, with each reading and its features (كتبت: katabt
+  perf.1s, katabit perf.3fs, katabti perf.2fs). espeak says the first one;
+  the context pass (:mod:`arz_frontend.gender`) may ask for another.
+* the full paradigm (``paradigms.py --dump``): the features of every
+  generated spelling (راحت perf.3fs, بتحبي impf.b.2fs, تعبانة adj.f) -- the
+  agreement cues the context pass reads.
+
+Both are read from the CURRENT tree next to the espeak build (``<root>/..``),
+so the front end follows the voice it drives. The dump takes ~10 s to make;
+it is cached under ``$XDG_CACHE_HOME/arz_frontend`` keyed by a hash of the
+generator's inputs, and rebuilt when they change. Without a tree (or when the
+generator fails mid-edit) the newest cached dump is used, else nothing: the
+context pass then falls back to its shape rules. ``ARZ_LEXICON=off``
+disables both sources (shape rules only).
+
+A reading is written in espeak mnemonics. :func:`spread` applies the voice's
+word-level emphasis spread (``ArzEmphasisSpread`` in translate.c), which
+phoneme input ``[[...]]`` does not get, so ``espeak [[spread(r)]]`` gives the
+same IPA as espeak reading the word itself (99.4% on 1,500 sampled spellings;
+the rest are words the voice reads off its own rules, not the first row).
+"""
+
+import gzip
+import hashlib
+import os
+import re
+import subprocess
+import sys
+import threading
+
+_TOK = re.compile(r"s\[|t\[|z\[|dH|gH|a\.|i\.|u\.|.")
+_EMPH = frozenset(("s[", "t[", "z[", "dH"))
+_SKIP = frozenset((":", "'", "|", ","))
+_GEN_INPUTS = ("lexicon/verbs.tsv", "lexicon/adjectives.tsv", "lexicon/nouns.tsv",
+               "lexicon/words.tsv", "paradigms.py", "gen_rules.py")
+
+
+def spread(mnem: str) -> str:
+    """The voice's emphasis spread on one reading: a word with s[ dH t[ z[
+    backs every a, and a short i/u next to the emphatic."""
+    t = _TOK.findall(mnem)
+    if not _EMPH.intersection(t):
+        return mnem
+    out = list(t)
+    for k, x in enumerate(t):
+        if x == "a":
+            out[k] = "a."
+        elif x in ("i", "u"):
+            n = k + 1
+            while n < len(t) and t[n] in _SKIP:
+                n += 1
+            p = k - 1
+            while p >= 0 and t[p] in _SKIP:
+                p -= 1
+            if (n < len(t) and t[n] in _EMPH) or (p >= 0 and t[p] in _EMPH):
+                out[k] = x + "."
+    return "".join(out)
+
+
+class Feature:
+    """One parsed feature: ``كتب:perf.3fs+obj.3ms`` -> lemma كتب, tense perf,
+    person 3fs, clitics (obj.3ms,), wa False."""
+    __slots__ = ("lemma", "tense", "person", "clitics", "wa", "neg", "raw")
+
+    def __init__(self, raw):
+        self.raw = raw
+        lemma, _, form = raw.partition(":")
+        self.lemma = lemma
+        parts = form.split("+")
+        self.wa = parts[0] == "wa"
+        if self.wa:
+            parts = parts[1:]
+        head = parts[0] if parts else ""
+        self.clitics = tuple(p for p in parts[1:] if p != "neg")
+        self.neg = "neg" in parts[1:]
+        bits = head.split(".")
+        self.tense = bits[0]
+        self.person = bits[-1] if len(bits) > 1 else ""
+        if self.tense in ("adj", "ap", "pp"):
+            self.person = re.sub(r"\(.*\)$", "", self.person)    # f(ه) -> f
+
+    def with_person(self, person=None, addressee=None):
+        """The feature string with the subject person / the 2nd-person clitic changed."""
+        lemma, _, form = self.raw.partition(":")
+        parts = form.split("+")
+        out = []
+        for i, p in enumerate(parts):
+            if person and p.startswith(("perf.",)) and p.endswith((".1s", ".3fs", ".2fs", ".2ms")):
+                p = p.rsplit(".", 1)[0] + "." + person
+            elif addressee and re.match(r"^(obj|dat|poss)\.2(ms|fs)$", p):
+                p = p[:-2] + ("fs" if addressee == "f" else "ms")
+            out.append(p)
+        return lemma + ":" + "+".join(out)
+
+
+def _tree_of(espeak_root):
+    if not espeak_root:
+        return None
+    for cand in (os.path.join(espeak_root, "..", "tools-arz"), os.path.join(espeak_root, "tools-arz")):
+        if os.path.isfile(os.path.join(cand, "lexicon", "ambiguous.tsv")):
+            return os.path.realpath(cand)
+    return None
+
+
+def _cache_dir():
+    base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+    return os.path.join(base, "arz_frontend")
+
+
+# person / agreement tags of a spelling (a bitmask, true in EVERY reading)
+P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512
+
+
+def _tags(feat):
+    """Feature string -> tag bitmask. 1s and 3ms are kept for the bare forms
+    only (the topic cues); plurals are left to the shape rules (-u, -na)."""
+    f = Feature(feat)
+    m = 0
+    bare = not f.clitics
+    if f.tense == "perf":
+        m |= {"3fs": P3FS, "2fs": P2FS, "1s": P1S}.get(f.person, 0)
+        if bare and f.person == "3ms":
+            m |= P3MS
+    elif f.tense in ("impf", "imp"):
+        m |= {"2fs": P2FS, "fs": P2FS}.get(f.person, 0)
+        if bare:
+            m |= {"1s": P1S, "3ms": P3MS, "2ms/3fs": P23}.get(f.person, 0)
+            if f.person in ("1p", "2p", "3p") and f.tense == "impf":
+                m |= PPL
+    elif f.tense in ("adj", "ap", "pp"):
+        m |= {"f": ADJF, "m": ADJM, "p": ADJP}.get(f.person, 0)
+    if any(c.endswith(".2fs") for c in f.clitics):
+        m |= K2FS
+    return m
+
+
+class Lexicon:
+    """ambiguous readings + paradigm tags of one espeak tree."""
+
+    def __init__(self, tools_dir=None):
+        self.tools = tools_dir
+        self.readings = {}          # spelling -> "mnemonic\tfeat,feat\n..." (see rows())
+        self.tags = {}              # spelling -> bitmask true in all its readings
+        self.adjectives = frozenset()   # masculine adjective / participle lemmas
+        self.source = "none"
+        if tools_dir and os.environ.get("ARZ_LEXICON", "").lower() not in ("off", "0", "no"):
+            self._load_ambiguous(os.path.join(tools_dir, "lexicon", "ambiguous.tsv"))
+            self._load_dump()
+
+    # ── ambiguous.tsv ───────────────────────────────────────────────────────
+    def _load_ambiguous(self, path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith("#") or line.startswith("spelling\t"):
+                        continue
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) < 3 or not parts[1].split():
+                        continue
+                    row = parts[1].split()[0] + "\t" + parts[2]
+                    old = self.readings.get(parts[0])
+                    self.readings[parts[0]] = old + "\n" + row if old else row
+        except OSError:
+            self.readings = {}
+
+    # ── paradigms.py --dump, cached ─────────────────────────────────────────
+    def _dump_key(self):
+        h = hashlib.sha256()
+        for rel in _GEN_INPUTS:
+            p = os.path.join(self.tools, rel)
+            try:
+                with open(p, "rb") as f:
+                    h.update(rel.encode() + b"\0" + f.read())
+            except OSError:
+                h.update(rel.encode() + b"\0missing")
+        return h.hexdigest()[:16]
+
+    def _load_dump(self):
+        cdir = _cache_dir()
+        path = os.path.join(cdir, f"tags-{self._dump_key()}.tsv.gz")
+        if not os.path.exists(path):
+            self._make_dump(path)
+        if os.path.exists(path):
+            self.source = "tree"
+        else:
+            try:
+                olds = sorted((os.path.join(cdir, n) for n in os.listdir(cdir)
+                               if n.startswith("tags-") and n.endswith(".tsv.gz")),
+                              key=os.path.getmtime, reverse=True)
+            except OSError:
+                olds = []
+            if not olds:
+                return
+            path = olds[0]
+            self.source = "stale-cache"
+        tags, adjs = {}, []
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as f:
+                for line in f:
+                    s, _, m = line.rstrip("\n").partition("\t")
+                    if s == "\x00adj":
+                        adjs = m.split()
+                    elif m:
+                        tags[s] = int(m)
+        except (OSError, EOFError, ValueError):
+            return
+        self.tags = tags
+        self.adjectives = frozenset(adjs)
+
+    def _make_dump(self, path):
+        """Run the tree's generator once; keep the tags that matter (3fs, 2fs,
+        1s, 3ms persons, adjective genders, a 2fs clitic), AND-ed over the
+        readings of an ambiguous spelling."""
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
+        raw = tmp + ".raw"
+        try:
+            subprocess.run([sys.executable, os.path.join(self.tools, "paradigms.py"), "--dump", raw],
+                           cwd=os.path.dirname(self.tools), capture_output=True, timeout=300, check=True)
+            tags, adjs = {}, set()
+            with open(raw, encoding="utf-8") as fin:
+                for line in fin:
+                    parts = line.rstrip("\n").split("\t")
+                    if len(parts) < 3 or ":" not in parts[2] or ":wa+" in parts[2]:
+                        continue
+                    m = _tags(parts[2])
+                    if m:
+                        tags[parts[0]] = m
+            # the masculine of every adjective / participle row (the lemma itself)
+            with open(os.path.join(self.tools, "lexicon", "adjectives.tsv"), encoding="utf-8") as fa:
+                for line in fa:
+                    if line.startswith("#") or "\t" not in line:
+                        continue
+                    adjs.add(line.split("\t", 1)[0].strip())
+            for s in self.readings:
+                rs = self.rows(s)
+                m = -1
+                for _, feats in rs:
+                    mr = 0
+                    for x in feats.split(","):
+                        if ":" in x:
+                            mr |= _tags(x.strip())
+                    m &= mr
+                if m > 0:
+                    tags[s] = m
+                else:
+                    tags.pop(s, None)
+            with gzip.open(tmp, "wt", encoding="utf-8") as fout:
+                fout.write("\x00adj\t" + " ".join(sorted(adjs)) + "\n")
+                for s in sorted(tags):
+                    fout.write(f"{s}\t{tags[s]}\n")
+            os.replace(tmp, path)
+        except (OSError, subprocess.SubprocessError):
+            pass
+        finally:
+            for p in (tmp, raw):
+                try:
+                    os.remove(p)
+                except OSError:
+                    pass
+
+    # ── queries ─────────────────────────────────────────────────────────────
+    def tag(self, spelling):
+        """Tag bitmask of a spelling (0 when unknown); a و/ف-prefixed spelling
+        falls back to its host."""
+        m = self.tags.get(spelling, 0)
+        if not m and spelling[:1] in ("و", "ف") and len(spelling) > 3:
+            m = self.tags.get(spelling[1:], 0)
+        return m
+
+    def rows(self, spelling):
+        """[(mnemonic, "feat,feat"), ...] of an ambiguous spelling, the voice's first."""
+        r = self.readings.get(spelling)
+        return [tuple(x.split("\t", 1)) for x in r.split("\n")] if r else []
+
+    def is_ambiguous(self, spelling):
+        return spelling in self.readings
+
+    def bases(self, spelling):
+        """The mnemonics of the readings espeak may have said for an ambiguous
+        spelling (the 1s/2ms perfect rows), the voice's first one first."""
+        out = []
+        for r, feats in self.rows(spelling):
+            for x in feats.split(","):
+                f = Feature(x.strip())
+                if f.tense == "perf" and f.person in ("1s", "2ms") and r not in out:
+                    out.append(r)
+        return out
+
+    def alternative(self, spelling, person=None, addressee=None, base=None):
+        """The mnemonic of the reading of ``spelling`` with the subject person
+        ``person`` (3fs / 2fs, for a 1s/2ms perfect) and / or the 2nd-person
+        clitic of ``addressee`` ('f'), of the same lemma and form as the
+        reading ``base`` (default: the voice's first reading). None when the
+        lexicon has no such reading."""
+        rs = self.rows(spelling)
+        if not rs:
+            return None
+        row = next((r for r in rs if r[0] == base), rs[0]) if base else rs[0]
+        default = [Feature(x.strip()) for x in row[1].split(",") if ":" in x]
+        wants = [f.with_person(person, addressee) for f in default
+                 if not person or (f.tense == "perf" and f.person in ("1s", "2ms"))]
+        if not wants:
+            return None
+        # the same form: a reading built on the same stem (fihimt -> fihmit,
+        # fahhimt -> fahhimit) comes first among same-lemma readings
+        hits = []
+        for want in wants:
+            for r, feats in rs:
+                if r != row[0] and want in (x.strip() for x in feats.split(",")):
+                    hits.append(r)
+        if hits:
+            hits.sort(key=lambda r: -_common_prefix(r, row[0]))
+            return hits[0]
+        if person and addressee:
+            return self.alternative(spelling, person=person, base=base)
+        return None
+
+
+def _common_prefix(a, b):
+    n = 0
+    for x, y in zip(a, b):
+        if x != y:
+            break
+        n += 1
+    return n
+
+
+_LOCK = threading.Lock()
+_LEXICA = {}
+
+
+def for_root(espeak_root):
+    """The (cached) Lexicon of the tree an espeak build belongs to."""
+    tools = _tree_of(espeak_root)
+    with _LOCK:
+        lex = _LEXICA.get(tools)
+        if lex is None:
+            lex = _LEXICA[tools] = Lexicon(tools)
+        return lex
+
+
+# ── words.tsv: the hand rows the gender pass must not touch ─────────────────
+_PERSON_GLOSS = re.compile(r"\b(I|you|your\w*|she|he|it|we|they|so|and|prefixed|gold-backing|please|"
+                           r"thank|bless|congrat|stem vowel|fa-|one word|by yourself)\b|^لو", re.I)
+_DEF_KEY = re.compile(r"^(ال|وال|بال|لل|فال|كال)")
+_VERB_GLOSS = re.compile(r"^(I|you|she|so I|and I|I/)|stem vowel", re.I)
+
+
+def word_sets(words_tsv):
+    """(K_STEM, T_NOUN, T_VERB) from a words.tsv: ك-final rows whose ك is the
+    stem (شباك, مايك), ت-final rows that are not perfect verbs (تحت, دلوقت),
+    and ت-final rows glossed as perfect verbs. The gloss decides: a row
+    glossed with a person (I, you, she ...) is left to the shape rules."""
+    rows = []
+    with open(words_tsv, encoding="utf-8") as f:
+        for line in f:
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) >= 3 and parts[0] and not parts[0].startswith("#"):
+                rows.append((parts[0], parts[2]))
+    k = sorted({w for w, g in rows if w.endswith("ك") and not _PERSON_GLOSS.search(g) and not _DEF_KEY.match(w)})
+    t = sorted({w for w, g in rows if w.endswith("ت") and not _PERSON_GLOSS.search(g) and not _DEF_KEY.match(w)})
+    tv = sorted({w for w, g in rows if w.endswith("ت") and _VERB_GLOSS.search(g)})
+    return k, t, tv
+
+
+def live_word_sets(espeak_root):
+    """word_sets of the tree an espeak build belongs to, or None."""
+    tools = _tree_of(espeak_root)
+    if not tools:
+        return None
+    try:
+        return word_sets(os.path.join(tools, "lexicon", "words.tsv"))
+    except OSError:
+        return None

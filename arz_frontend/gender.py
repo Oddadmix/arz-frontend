@@ -1,28 +1,37 @@
-"""Addressee gender (2ms vs 2fs) and the 3fs perfect, chosen from context.
+"""Addressee gender (2ms vs 2fs) and the person of a ت-final perfect, chosen
+from context.
 
 Egyptian spelling leaves several person/gender contrasts unwritten:
 
 * the object/possessive pronoun ـك is -ak (2ms) or -ik (2fs): نفسك nafsak /
   nafsik, عليك ʕaleːk / ʕaleːki, قلتلك ʔultilak / ʔultilik;
 * a perfect verb in ـت is 1s/2ms -t, 2fs -ti or 3fs -it: عملت ʕamalt /
-  ʕamalti / ʕamalit;
+  ʕamalti / ʕamalit, and with a clitic كتبتلي katabtili / katabitli;
 * إنت is ʔinta or ʔinti.
 
-espeak always reads the first (masculine / first person). This module picks
-the reading from the sentence and rewrites the word's IPA after espeak --
-nothing in espeak is changed.
+espeak always reads the first (masculine / first person). This module decides
+from the sentence which reading is meant (:func:`plan`); the pipeline then
+takes that reading from the voice's own paradigm lexicon
+(:mod:`arz_frontend.lexicon`: ambiguous.tsv lists every reading of a
+spelling) and falls back to the shape rewrites below (:func:`fem_k`,
+:func:`fem_t`, :func:`third_f`) for a spelling the lexicon does not know.
 
-The feminine addressee is chosen (``addressee="auto"``) when the sentence has
-a cue: إنتي / انتي / إنتِ; يا + a feminine noun or a female name (يا مدام,
-يا حبيبتي, يا مريم); a feminine adjective or participle agreeing with إنت
-(إنت تعبانة); an explicitly feminine form elsewhere in the sentence (عليكي,
-روحتي, خليكي); or a kasra written on the suffix (ـكِ, ـتِ). Masculine is the
-default when there is no cue. ``"m"`` / ``"f"`` force it (a document-level
-setting).
+**Addressee** (``addressee="auto"``): feminine when the text cues it --
+إنتي / انتي; يا + a female name or a feminine noun (يا مدام, يا حبيبتي,
+يا مريم, ~500 names); a name opening the text before a comma (مريم، تعالي);
+a feminine adjective or participle with no other subject (إنت تعبانة, شكلك
+مرهقة, عاملة إيه؟); an explicitly 2fs form (عليكي, روحتي, خليكي, any 2fs
+verb of the paradigm lexicon); a kasra on the suffix (ـكِ, ـتِ). The same
+cues in the masculine count against it. Masculine is the default.
 
-The 3fs reading of a ت-final perfect needs its subject: هي / هيا / إنها, a
-female name, or a feminine noun (ending in ة, or البنت, مراتي, ماما ...)
-right before the verb.
+**Person of a ت-perfect** (1s/2ms default, else 3fs or 2fs), in order:
+a written vowel on the ت (ـتِ 2fs, ـتْ 3fs, ـتَ/ـتُ 2ms/1s); the subject
+before it (هي/أنا/إنتي, a feminine noun or name opening its clause,
+مامتي, البنت اللي ...); a feminine animate subject or a name right after
+it (اتصلت البنت, نجحت أختي); the next verb of the clause (قعدت تعيط is
+3fs, قعدت أعيط 1s); the topic carried over from the previous verb or
+pronoun of the sentence (مامتي راحت السوق واشترت خضار); a feminine
+addressee after إنت or a vocative (2fs).
 """
 
 import re
@@ -31,45 +40,98 @@ from .lexdata import K_STEM as _K_STEM_LEX, T_NOUN as _T_NOUN_LEX, T_VERB as _T_
 
 V = "aeiouɑ"
 
+
+def _variants(words):
+    """A name list with its common spellings: ة/ه, أ/إ/آ/ا, ى/ي."""
+    out = set()
+    for w in words.split():
+        forms = {w}
+        if w.endswith("ة"):
+            forms.add(w[:-1] + "ه")
+        if w.endswith("ى"):
+            forms.add(w[:-1] + "ي")
+        if w[0] in "أإآ":
+            forms |= {"ا" + f[1:] for f in list(forms)}
+        out |= forms
+    return frozenset(out)
+
+
 # ── cue lexicons ────────────────────────────────────────────────────────────
-FEMALE_NAMES = frozenset("""
-فاطمة فاطمه مريم سارة ساره نور هدى هدي منى مني سلمى سلمي ياسمين دينا رنا ريم هبة هبه
-إيمان ايمان أميرة اميرة آية اية ايه نادية ناديه سعاد ليلى ليلي مي شيماء شيما أسماء اسماء
-ندى ندي رحاب رضوى رضوي علا سمر نهى نهي نهال نرمين جميلة زينب خديجة عائشة عايشة حنان سهام
-أمل امل رانيا داليا مروة مروه نيرة هالة هاله غادة غاده عبير إسراء اسراء بسمة بسمه ملك جنى
-جنا حبيبة حبيبه فرح ريهام شيرين نسرين منة منه روان لمياء ماجدة نجلاء سوزان دعاء وفاء
-صفاء هناء سناء عزة نجوى سحر مها رشا لبنى هند ولاء أماني اماني سمية سماح نشوى رحمة تسنيم
-حلا لين ليان كنزي ساندي نانسي ماريا مارينا كريستين مارتينا ميرنا مريهان شهد شروق رغدة
-إنجي انجي رقية جهاد نعمة سوسن عفاف ثريا نوال كريمة فريدة نيفين هايدي يارا جودي لارا
-تقى سلوى زهراء صابرين منار نادين ياسمينا شاهندة سهى سهير عزيزة عواطف إلهام الهام مديحة
-""".split())
-MALE_NAMES = frozenset("""
-محمد أحمد احمد محمود علي على عمر حسن حسين مصطفى مصطفي إبراهيم ابراهيم يوسف خالد طارق كريم
-عمرو مينا مينا شادي هاني وليد ياسر سامح سامي شريف أشرف اشرف عادل عماد جمال كمال مجدي حمدي
-أيمن ايمن إسلام اسلام زياد مروان يحيى يحيي آدم ادم حازم تامر هشام رامي باسم سيف عبدالله
+FEMALE_NAMES = _variants("""
+فاطمة مريم سارة نور هدى منى سلمى ياسمين دينا رنا ريم هبة إيمان أميرة آية نادية سعاد ليلى مي
+شيماء شيما أسماء ندى رحاب رضوى علا سمر نهى نهال نرمين نيرمين جميلة زينب خديجة عائشة عايشة
+حنان سهام أمل رانيا داليا مروة نيرة هالة غادة عبير إسراء بسمة ملك جنى جنا حبيبة فرح
+ريهام شيرين نسرين منة روان لمياء ماجدة نجلاء سوزان دعاء وفاء صفاء هناء سناء عزة نجوى سحر مها
+رشا لبنى هند ولاء أماني سمية سماح نشوى رحمة تسنيم حلا لين ليان كنزي ساندي نانسي ماريا مارينا
+كريستين مارتينا ميرنا مريهان شهد شروق رغدة إنجي رقية جهاد نعمة سوسن عفاف ثريا نوال كريمة
+فريدة نيفين هايدي يارا جودي لارا تقى سلوى زهراء صابرين منار نادين شاهندة سهى سهير عزيزة
+عواطف إلهام مديحة آمال أمينة أنيسة بثينة بهية تحية تهاني ثناء جيهان حسناء خلود دلال ديما
+رباب رجاء رشيدة روضة ريتاج زكية زهرة سامية سعدية سميرة سهيلة شادية شريفة صباح صفية ضحى عبلة
+علياء عليا فايزة فتحية فوزية كوثر لطيفة مايسة محاسن مرفت ميرفت منال منيرة نبيلة نجاة نعمات
+نفيسة نهلة هويدا وداد وسام يسرا يسرية يمنى إيناس إنتصار اعتماد ابتسام إجلال أسمهان
+آمنة أمنية أروى أريج أسيل آلاء بسنت بسملة تالا تاليا جنة جوري جويرية حنين دانة دانا
+ديانا رزان رهف رودينا ريتال ريناد ريماس زينة سما سيلا عهد غزل فجر لجين لمار مايا ميرال ميار
+نوران نورهان هنا جومانة جيلان رحيق شذى شيري ماهي ميادة هاجر ساندرا سالي سوزي كاميليا كارمن
+لوسي ماري مادونا مارجريت ماجي ميرا ناهد نهاد هيام وئام يسرى فيروز فاتن فادية نبوية بوسي
+توتا سوسو لولو ميمي فيفي نونا ديدي سهر شيرويت شاهيناز شهيرة ألفت إيفون
+أنجيلا جاكلين جوليا جيسيكا دميانة ريتا سيلفيا فيرونيكا كاترين مريان مرثا مونيكا
+ناردين هيلانة يوستينا كريستينا إيريني فيبي مارلين ميريت مرام
+إيمي تيا جنات رنيم رندا سجى عالية غدير لما مودة ميسون
+نجلا نسمة نهير نيللي هانيا فرحة وردة
+أشجان أزهار إسعاد انشراح بدرية تغريد تفيدة جمالات حكمت حميدة خيرية دولت رئيفة زبيدة
+زينات سكينة سنية شفيقة عدلات عطيات عنايات فهيمة قدرية كاملة مبروكة
+محبوبة نعيمة هانم هنية وجيدة وحيدة
+""")
+MALE_NAMES = _variants("""
+محمد أحمد محمود علي عمر حسن حسين مصطفى إبراهيم يوسف خالد طارق كريم عمرو مينا شادي هاني وليد
+ياسر سامح سامي شريف أشرف عادل عماد جمال كمال مجدي حمدي أيمن إسلام زياد مروان يحيى آدم حازم
+تامر هشام رامي باسم سيف عبدالله عبده عصام عاطف عزت فتحي فؤاد فريد فاروق ماجد ممدوح منير
+مدحت نبيل نادر ناصر نشأت هيثم وائل وجدي ياسين يونس أنس أسامة بلال جورج حمادة حمزة خليل رضا
+رمضان رأفت رفعت زكي سعيد سعد سمير سيد شوقي صبري صلاح طه ضياء عاصم عثمان عرفة عزيز علاء عمار
+فادي فارس فايز فكري قاسم كرم لطفي ماهر مايكل متولي مراد مسعد معتز مكرم منصور مؤمن مهند ميدو
+نبيه نجيب وحيد يسري بيشوي بولس بطرس جرجس كيرلس مارك بيتر جون ريمون شنودة إيهاب أكرم أمجد
+أنور بهاء ثروت جلال حاتم حسام خيري رشاد رضوان سامر شعبان شكري صابر صفوت طلعت كامل لؤي مأمون
+محسن مختار منتصر مهدي ناجي هادي وسيم إسماعيل عبدالرحمن عبدالعزيز عبدالحميد
+عبدالفتاح عبدالرحيم عبدالمنعم عبدالحليم توفيق حلمي زكريا عيسى موسى هارون داود سليمان
+نوح إدريس أدهم آسر تيم مالك ريان
+""")
+# names that are also common words (جميلة beautiful, أمل hope, هنا here, مالك
+# what's-wrong-with-you): not evidence of a subject or of a proper noun
+NAME_WORDS = frozenset("""
+جميلة جميله أمل امل نور ملك هدى هدي منى مني فرح رحمة رحمه سماح إيمان ايمان هبة هبه ندى ندي
+سحر عزة عزه أماني اماني وفاء صفاء هناء سناء ولاء دعاء شروق نعمة نعمه جهاد حلا لين علا علي على
+كريم سامي عادل جمال كمال حازم سيف شريف أمين امين صابر سعيد رشا مها حياة شمس صباح ضحى فجر وردة
+ورده زهرة زهره بسمة بسمه سلوى ثناء رجاء أمنية امنية هنا سما جنة جنه دانة عهد غزل سندس فرحة
+فرحه حنين تقى ست هانم مي نهى نهي منة منه مالك هادي منير ناجي حافظ صادق ماهر رضا رمضان سيد
+فارس سعد نبيل كامل عزيز وحيد كرم عبده لطيفة كاملة عالية لما مودة نسمة نسمه حكمت حميدة وحيدة
+جنات وسام سهر غدير نجاة صفية عليا
 """.split())
 FEM_VOCATIVE = frozenset("""
-مدام أستاذة استاذة حبيبتي حبيبتى ماما مامي أمي امي طنط تيتة تيته ستي ست هانم آنسة انسة
-دكتورة دكتوره باشمهندسة مهندسة أختي اختي بنتي بنت عروسة عروسه حلوة حلوه جميلة جميله شاطرة
-شاطره خالتي عمتي مراتي ستهم أميرة قمر عسل روحي قلبي حياتي عمري بنوتة بنوته كوكي ستنا
-""".split()) - {"قمر", "عسل", "روحي", "قلبي", "حياتي", "عمري"}
+مدام أستاذة استاذة استاذه أستاذه حبيبتي حبيبتى ماما مامي مامتي أمي امي أما اما طنط تيتة تيته
+تيتا ستي ستو ست هانم آنسة انسة دكتورة دكتوره باشمهندسة مهندسة أختي اختي بنتي بنت بت عروسة
+عروسه حلوة حلوه جميلة جميله شاطرة شاطره خالتي خالتو عمتي عمتو مراتي ستهم أميرة اميرة بنوتة
+بنوته ستنا حاجة حاجه أبلة ابلة أبله ابله ميس مس مدموزيل نينة نينه جدتي حماتي بطلة بطله
+زميلتي صاحبتي صديقتي جارتي حبيبة حبيبه شابة صبية مزة ولية وليه
+""".split())
 MASC_VOCATIVE = frozenset("""
-باشا أستاذ استاذ عم ابني إبني حبيبي حبيبى معلم كابتن ريس باشمهندس دكتور راجل رجل صاحبي جدع
-أخويا اخويا عمو بابا بيه حج حاج شيخ برنس فندم ابن
-""".split()) - {"فندم"}
+باشا أستاذ استاذ عم عمي ابني إبني بني حبيبي حبيبى معلم كابتن ريس باشمهندس دكتور راجل رجل
+صاحبي صديقي جدع أخويا اخويا خويا أخي اخي عمو بابا أبويا ابويا بيه حج حاج شيخ برنس ابن خالو
+جدو جدي ولد واد كبير أسطى اسطى اسطا أسطا سيدي بطل وحش زميلي جوزي سي
+""".split())
 # 2fs explicit forms: their presence makes the whole sentence feminine
 FEM_FORMS = frozenset("""
-عليكي ليكي بيكي فيكي معاكي عندكي منكي خليكي بحبكي بحبك عنكي إليكي اليكي حواليكي إزيكي
+عليكي ليكي بيكي فيكي معاكي عندكي منكي خليكي بحبكي عنكي إليكي اليكي حواليكي إزيكي
 ازيكي شكلكي بتاعتكي بتاعكي روحتي رحتي كنتي قلتي عملتي شفتي شوفتي جيتي عرفتي فهمتي سمعتي
 نسيتي خلصتي وصلتي نمتي أكلتي اكلتي شربتي بقيتي اتأخرتي اتعلمتي اتكلمتي لقيتي جبتي حبيتي
 حسيتي قريتي كتبتي لبستي دخلتي خرجتي رجعتي نزلتي طلعتي قعدتي صحيتي ناديتي اخترتي
-تعالي روحي اسمعي شوفي استني اقعدي بصي خدي هاتي اشربي نامي قومي اتفضلي ادخلي اطلعي
-انزلي امشي اعملي قولي متخافيش ماتخافيش متقلقيش ماتقلقيش متزعليش ماتزعليش اتكلمي ابعتي
-عايزاك عاوزاك بتحبيني بتعملي هتعملي تعملي بتقولي هتقولي بتروحي هتروحي تروحي تيجي هتيجي
-بتيجي تقدري هتقدري بتقدري تحبي بتحبي عارفة شايفة فاكرة عايزة عاوزة محتاجة متأكدة جاهزة
-""".split()) - {"بحبك", "روحي", "قولي", "عارفة", "شايفة", "فاكرة", "عايزة", "عاوزة",
-                "محتاجة", "متأكدة", "جاهزة", "تيجي", "امشي"}
-# feminine adjectives / participles that agree with an addressee after إنت
+تعالي اسمعي شوفي استني اقعدي بصي خدي هاتي اشربي نامي قومي اتفضلي ادخلي اطلعي
+انزلي اعملي متخافيش ماتخافيش متقلقيش ماتقلقيش متزعليش ماتزعليش اتكلمي ابعتي
+عايزاك عاوزاك بتحبيني بتعملي هتعملي تعملي بتقولي هتقولي بتروحي هتروحي تروحي هتيجي
+بتيجي تقدري هتقدري بتقدري تحبي بتحبي اكتبي اقري اقفلي افتحي ارجعي اصبري
+استنيني سيبيني كلميني قوليلي ابعتيلي فاكراني متنسيش ماتنسيش
+متتأخريش ماتتأخريش متعمليش ماتعمليش اتأكدي جربي حاولي ركزي اهدي روقي ارتاحي
+""".split())
+# feminine adjectives / participles that agree with an addressee
 FEM_ADJ_RE = re.compile(
     r"^(?:و|ف|مش)?(?:"
     r"[^\s]{2,}انة|[^\s]{2,}انه"                     # تعبانة زعلانة جعانة
@@ -78,18 +140,57 @@ FEM_ADJ_RE = re.compile(
     r"|[^\s]{2,}ية|كويسة|كويسه|حلوة|حلوه|جميلة|جميله|شاطرة|شاطره|جاهزة|جاهزه"
     r"|سعيدة|سعيده|صغيرة|كبيرة|مرتاحة|فاضية|فاضيه|عايزة|عاوزة|ناوية"
     r")$")
+MASC_ADJ = frozenset("""
+تعبان زعلان جعان عطشان مبسوط عامل عايز عاوز فاكر شايف عارف رايح جاي قاعد نايم فاضي مشغول
+كويس جاهز متأكد محتاج مستعد مرتاح صاحي واخد ناوي خايف قلقان مضايق مخنوق مرهق متضايق سهران
+فرحان غضبان حزين سعيد متعب واقف ماشي راجع نازل طالع داخل خارج مستني مسافر متجوز عيان
+""".split())
 SECOND_PRON = frozenset("إنت انت أنت إنتى انتى وانت وإنت وأنت فانت فإنت".split())
 # that-you / because-you: a 2nd-person subject for the verb after them
 SECOND_CONJ = frozenset("إنك انك لإنك لانك لأنك عشانك علشانك كإنك كانك وإنك وانك".split())
-FEM_PRON = frozenset("إنتي انتي أنتي إنتى انتى أنتى وانتي وإنتي وأنتي فانتي فإنتي".split())
-FIRST_PERSON = frozenset("أنا انا إني اني إنّي وأنا وانا فأنا لإني لاني عشاني علشاني".split())
-THIRD_F = frozenset("هي هيا هى وهي وهيا فهي إنها انها لإنها لانها لأنها عشانها علشانها".split())
-THIRD_M_OR_OTHER = frozenset("هو هوا وهو فهو إنه انه احنا إحنا هما همه إنتو انتو إنتم".split())
-FEM_NOUNS = frozenset("""
-البنت بنت الست ست أمي امي ماما مراتي أختي اختي بنتي مامتي خالتي عمتي تيتة جدتي
-مصر الدنيا الشمس الأرض الارض النار الحرب الدار العين الإيد الايد الرجل السوق
+FEM_PRON = frozenset("إنتي انتي أنتي إنتى انتى أنتى وانتي وإنتي وأنتي فانتي فإنتي إنتيه انتيه".split())
+FIRST_PERSON = frozenset("أنا انا إني اني إنّي وأنا وانا فأنا لإني لاني لأني عشاني علشاني".split())
+THIRD_F = frozenset("هي هيا هى وهي وهيا فهي إنها انها لإنها لانها لأنها عشانها علشانها وهى".split())
+THIRD_M = frozenset("هو هوا وهو فهو إنه انه لإنه لانه لأنه عشانه".split())
+PLURAL_PRON = frozenset("احنا إحنا واحنا وإحنا هما همه وهما إنتو انتو إنتم انتم وانتو".split())
+# legacy name: a 3rd-person subject that is not 3fs
+THIRD_M_OR_OTHER = THIRD_M | PLURAL_PRON
+# feminine nouns that are subjects: kin, people, institutions (and a few
+# without ة); a definite ة-noun is a subject only when it opens its clause
+FEM_ANIMATE = frozenset("""
+البنت بنت الست ست المرا المرأة الولية أمي امي ماما مامتي مراتي أختي اختي بنتي خالتي عمتي
+تيتة تيته جدتي ستي حماتي صاحبتي جارتي جارتنا زميلتي مديرتي الدكتورة الممرضة المديرة الموظفة
+البياعة الشغالة العروسة الطفلة البنوتة الأم الام الزوجة الأخت الاخت المذيعة الممثلة المطربة
+الملكة الأميرة المدرّسة المعلمة الأستاذة الاستاذة الطالبة التلميذة الجارة الحماة الخالة
+العمة الجدة طنط خالتو عمتو مامته مامتها مامتك مامتنا أمه امه أمها امها أمك امك
+أخته اخته أختها اختها أختك اختك بنته بنتها بنتك بنتنا مراته مرات خالته عمته جدته ستها صاحبته
+صاحبتها صاحبتك زميلته زميلتها الحكومة الوزارة الشركة الإدارة الادارة الشرطة النيابة المحكمة
+الوكالة الهيئة اللجنة الجريدة القناة الصحيفة الدولة الرئاسة المنظمة الجمعية
+الشبكة المؤسسة الوزيرة الرئيسة المحافظة الفنانة اللاعبة البطلة الكاتبة الصحفية الشاعرة الأسرة
+العيلة العيله القطة القطه البقرة الفرخة الكلبة
 """.split())
-_ADVERBS = frozenset("كمان برضه برضو بس خلاص لسه لسة أصلا اصلا أصلاً اصلاً فعلا فعلاً اللي اللى قد".split())
+FEM_NOUNS = FEM_ANIMATE | frozenset("""
+مصر الدنيا الشمس الأرض الارض النار الحرب الدار العين الإيد الايد الريح البلد الحياة
+""".split())
+MASC_SUBJ = frozenset("""
+الولد ولد الراجل أبويا ابويا بابا جوزي أخويا اخويا ابني إبني جدي عمي خالي صاحبي جاري زميلي
+المدير الدكتور الأستاذ الاستاذ المدرس الظابط العسكري البواب السواق الموظف الوزير الرئيس
+أبوه ابوه أبوها ابوها أبوك ابوك جوزها جوزك أخوه اخوه أخوها اخوها ابنه ابنها ابنك
+""".split())
+_ADVERBS = frozenset("""
+كمان برضه برضو بس خلاص لسه لسة أصلا اصلا أصلاً اصلاً فعلا فعلاً قد يدوب امبارح إمبارح النهارده
+النهاردة دلوقتي ساعتها وقتها بعدها قبلها فجأة فجأه أخيرا اخيرا أخيراً اخيراً بجد طبعا طبعاً
+خالص تاني بسرعة بسرعه الصبح بالليل ليلتها يومها ما مش لا
+""".split())
+# words after which a noun opens a clause (so is a subject, not an object)
+_CLAUSE_OPEN = frozenset("""
+و ف لما لو إن ان إنّ أن لأن لان عشان علشان بس لكن لاكن بعدين وبعدين ولما ولو وإن وان
+يعني حتى حتي كأن كإن ولكن أما اما بينما لحد لغاية لغايه ده دي
+""".split())
+_REL = frozenset("اللي اللى الي إللي".split())
+_QUESTION = frozenset("""
+إيه ايه ليه فين إزاي ازاي امتى إمتى مين كام هل أيه اية
+""".split())
 
 # ك-final words whose ك is part of the stem: the lexicon rows (lexdata), the
 # common nouns and loans, and every inflection of the frequent ك-final roots
@@ -101,21 +202,37 @@ _K_NOUNS = frozenset("""
 مشتبك اشتباك ممسك مستهلك استهلاك سلوك ملوك مماليك ترك تراك بارك فيسبوك لايك مارك
 شيك مايك باك كيك هاتريك تريك دايك ريسك ماك تانك بلوك تيك بريك بلاستيك فرانك إريك
 اريك أوتوماتيك اوتوماتيك أتلتيك اتلتيك دوك لينك كلاسيك كليك ستيك فريك تيكتوك بلاك
-نك ميكانيك ديسك شاك جاك؟ بيك؟ توك؟
-""".split()) - {"جاك؟", "بيك؟", "توك؟"}
+نك ميكانيك ديسك شاك
+""".split())
 _K_ROOTS = ("ضحك", "مسك", "حرك", "شارك", "شترك", "بارك", "شك", "فك", "ترك", "درك",
             "ملك", "هلك", "سلك", "فبرك", "حك", "دك", "فرك", "عرك", "برك", "تحرك")
 _K_PREFIXES = ("", "ي", "بي", "هي", "ت", "بت", "هت", "ن", "بن", "هن", "أ", "ا", "ب",
                "ه", "ما", "م", "ات", "يت", "بيت", "هيت", "تت", "بتت", "هتت", "نت",
                "بنت", "هنت", "أت", "مت", "ميت", "مات", "مبي", "متت")
-_K_STEM = (_K_STEM_LEX | _K_NOUNS | frozenset(p + r for r in _K_ROOTS for p in _K_PREFIXES)
-           | frozenset("بك فك شك".split())) - {"يقلللك"}
+_K_STEM_BASE = (_K_NOUNS | frozenset(p + r for r in _K_ROOTS for p in _K_PREFIXES)
+                | frozenset("بك فك شك".split()))
 # ت-final words that are not perfect verbs
-_T_NOUN = _T_NOUN_LEX | frozenset("""
+_T_NOUN_BASE = frozenset("""
 وقت بنت ست أخت اخت تحت سبت تخت بخت صمت كبت زفت نت انترنت إنترنت دلوقت لوقت زيت بيت
 جت كنت الوقت عفريت كبريت توقيت صوت موت كويت الكويت بيروت تابوت ياقوت قوت سكوت
 """.split()) - {"كنت"}
-_CLITIC = re.compile(r"^(?:و|ف)?(?:ب|ل|ك)?")
+
+_K_STEM = (_K_STEM_LEX | _K_STEM_BASE) - {"يقلللك"}
+_T_NOUN = _T_NOUN_LEX | _T_NOUN_BASE
+_T_VERB = _T_VERB_LEX
+
+
+def use_word_sets(k_stem=None, t_noun=None, t_verb=None):
+    """Replace the lexicon-derived word sets (from the live tree's words.tsv)."""
+    global _K_STEM, _T_NOUN, _T_VERB
+    if k_stem is not None:
+        _K_STEM = (frozenset(k_stem) | _K_STEM_BASE) - {"يقلللك"}
+    if t_noun is not None:
+        _T_NOUN = frozenset(t_noun) | _T_NOUN_BASE
+    if t_verb is not None:
+        _T_VERB = frozenset(t_verb)
+
+
 _DEFINITE = re.compile(r"^(?:و|ف|ب|ك|ل)?(?:ال|لل)")
 
 
@@ -145,8 +262,8 @@ _T_LONG_SHAPE = re.compile(r"[ei]ːt$")
 
 
 def t_perfect(word: str, ipa: str, third: bool = False) -> bool:
-    """True when a ت-final word reads as a 1s/2ms perfect (-t) that has a
-    2fs (-ti) and a 3fs (-it) twin."""
+    """Shape rule: True when a ت-final word reads as a 1s/2ms perfect (-t)
+    that has a 2fs (-ti) and a 3fs (-it) twin."""
     w = word
     if not w.endswith("ت") or _DEFINITE.match(w):
         return False
@@ -154,8 +271,8 @@ def t_perfect(word: str, ipa: str, third: bool = False) -> bool:
         return False
     plain = ipa.replace("ˈ", "").replace("ˌ", "")
     nucl = len(re.findall("[" + V + "]", plain))
-    if (re.match(r"^(?:و|ف)", w) and re.match(r"^(?:wi|wu|w|fa|fi)", plain) and len(w) > 3
-            and w not in _T_VERB_LEX):
+    if (re.match(r"^(?:و|ف)", w) and re.match(r"^(?:wi|wu|wo|w|fa|fi)", plain) and len(w) > 3
+            and w not in _T_VERB):
         nucl -= 1          # the clitic's vowel: وروحت wiruħt is the hollow ruħt (not فهمت)
     if _T_SHAPE.search(plain):
         return nucl >= 2 if third else nucl >= 1
@@ -165,7 +282,7 @@ def t_perfect(word: str, ipa: str, third: bool = False) -> bool:
 
 
 # ── IPA rewrites (one word, before finish_word / stress) ────────────────────
-_SYNCOPE = re.compile(r"([" + V + r"]ː?)([^" + V + r"ː])[iu]([^" + V + r"ː])it$")
+_SYNCOPE = re.compile(r"([" + V + r"]ː?)([^" + V + r"ː])[iue]([^" + V + r"ː])it")
 
 
 def fem_k(ipa: str) -> str:
@@ -194,12 +311,28 @@ def fem_t(ipa: str) -> str:
     return ipa
 
 
+# 1s/2ms perfect + clitic (after its -t) -> 3fs -it + clitic
+_CLITIC_3FS = {
+    "u": "u", "aha": "ha", "uhum": "hum", "ini": "ni", "ina": "na", "ukum": "kum",
+    "ak": "ak", "ik": "ik", "ili": "li", "ilu": "lu", "ilha": "laha", "ilak": "lak",
+    "ilik": "lik", "ilna": "lina", "ilhum": "luhum", "ilkum": "lukum",
+}
+_CLITIC_SPELL = re.compile(r"ت(?:ه|ها|هم|ني|نا|كم|ك|لي|له|لها|لك|لنا|لهم|لكم)$")
+_CLITIC_IPA = re.compile(r"^(.*[" + V + r"]ː?[^" + V + r"ː])t(" +
+                         "|".join(sorted(_CLITIC_3FS, key=len, reverse=True)) + r")$")
+
+
 def third_f(ipa: str) -> str:
-    """1s perfect -t -> 3fs -it, with Cairene syncope (fihimt -> fihmit)."""
-    if not ipa.endswith("t"):
-        return ipa
-    w = ipa[:-1] + "it"
-    return _SYNCOPE.sub(r"\1\2\3it", w)
+    """1s perfect -t -> 3fs -it, with Cairene syncope (fihimt -> fihmit); with
+    a clitic, katabtu -> katabitu, ʔaʕadtilha -> ʔaʕaditlaha."""
+    if ipa.endswith("t"):
+        w = ipa[:-1] + "it"
+        return _SYNCOPE.sub(r"\1\2\3it", w)
+    m = _CLITIC_IPA.match(ipa)
+    if m and len(re.findall("[" + V + "]", m.group(1))) >= 2:
+        w = m.group(1) + "it" + _CLITIC_3FS[m.group(2)]
+        return _SYNCOPE.sub(r"\1\2\3it", w)
+    return ipa
 
 
 def fem_inta(ipa: str) -> str:
@@ -209,7 +342,7 @@ def fem_inta(ipa: str) -> str:
 # ── cue detection ───────────────────────────────────────────────────────────
 _KASRA_SUFFIX = re.compile("[كت]ِ(?![ء-ي])")
 _FATHA_SUFFIX = re.compile("[كت]َ(?![ء-ي])")
-_FEM_KI = re.compile(r"^[\u0621-\u064A]{2,}[^ي]كي(?:ش)?$")
+_FEM_KI = re.compile(r"^[ء-ي]{2,}[^ي]كي(?:ش)?$")
 # ـكي that is not the 2fs pronoun: roots in كي (حكي بكي اشتكي), nisba adjectives
 # and names in -سكي (تركي, ملكي, ليفاندوفسكي)
 _KI_NOT = re.compile(r"(?:حكي|بكي|شكي|سكي|زكي|ذكي|مكي|تركي|ملكي|بنكي|فلكي|سلكي|حركي|شركي|"
@@ -219,9 +352,16 @@ _FEM_IKI = re.compile(r"(?:لي|دي|في|بي|علي|ولي)كي(?:ش)?$")
 # يا + these is an exclamation, not an address (يا خسارة, يا فرحتي)
 _EXCLAM = frozenset("""
 جماعة جماعه حضرة رجالة خسارة خساره حلاوة حلاوه فرحة فرحتي خيبة خيبتي حسرة حسرتي مصيبة
-مصيبتي نهار ليلة ليلتي داهية داهيه دهوتي ريت ريتني سلام ساتر رب ربي لهوي لهوتي
+مصيبتي نهار ليلة ليلتي داهية داهيه دهوتي ريت ريتني سلام ساتر رب ربي لهوي لهوتي سلامة
+سلامه بركة بركه شماتة
 """.split())
 _HARAKAT = re.compile("[ً-ْ]")
+# a feminine adjective / participle is the addressee's when nothing else is its
+# subject: it opens the text, or follows one of these
+_ADDR_ADJ_BEFORE = frozenset("""
+إنت انت أنت إنتي انتي مش لسه لسة كمان شكلك باينك بانك لو ولا يعني بقيتي بقيت كنتي
+ليه إزاي ازاي أكيد اكيد بجد حضرتك مانتي مانت طب طيب إنتى انتى
+""".split())
 
 
 def _bare(w):
@@ -233,27 +373,73 @@ def _voc_target(words, i):
     w = words[i]
     if w == "يا" and i + 1 < len(words):
         return words[i + 1]
-    if w.startswith("يا") and len(w) > 3:
+    if w.startswith("يا") and len(w) > 3 and (w[2:] in FEMALE_NAMES or w[2:] in MALE_NAMES
+                                              or w[2:] in FEM_VOCATIVE or w[2:] in MASC_VOCATIVE):
         return w[2:]
     return None
 
 
-def addressee_cues(words):
-    """(feminine score, masculine score) for one sentence (bare words)."""
+def _lex_tag(lex, w):
+    return lex.tag(w) if lex is not None else 0
+
+
+def _is_fem_adj(w, lex=None):
+    from .lexicon import ADJF
+    if w.startswith("ال"):
+        return False
+    if _lex_tag(lex, w) & ADJF:
+        return True
+    return bool(FEM_ADJ_RE.match(w))
+
+
+def _is_masc_adj(w, lex=None):
+    from .lexicon import ADJM
+    w0 = re.sub(r"^(?:و|ف|مش)", "", w) if len(w) > 4 else w
+    if w in MASC_ADJ or w0 in MASC_ADJ:
+        return True
+    return bool(lex is not None and (w in lex.adjectives or w0 in lex.adjectives
+                                     or _lex_tag(lex, w) & ADJM))
+
+
+def _is_2fs_form(w, lex=None):
+    """An explicitly 2fs word (a verb of the 2fs, a ـكي pronoun)."""
+    from .lexicon import P2FS, K2FS
+    if w in FEM_FORMS:
+        return True
+    if (_FEM_KI.match(w) and not _KI_NOT.search(w) or _FEM_IKI.search(w)) and not w.startswith("ال"):
+        return True
+    if lex is not None and not w.startswith("ال"):
+        if lex.tag(w) & (P2FS | K2FS) and not lex.is_ambiguous(w):
+            return True
+    return False
+
+
+def addressee_cues(words, lex=None):
+    """(feminine score, masculine score) for one text (bare words)."""
     fem = masc = 0
+    n = len(words)
     for i, w in enumerate(words):
+        prev = words[i - 1] if i else ""
+        nxt = words[i + 1] if i + 1 < n else ""
+        nxt2 = words[i + 2] if i + 2 < n else ""
         if w in FEM_PRON:
             fem += 2
-        elif w in SECOND_PRON and i + 1 < len(words):
-            nxt = words[i + 1]
-            nxt2 = words[i + 2] if i + 2 < len(words) else ""
-            if FEM_ADJ_RE.match(nxt) and not nxt.startswith("ال") or \
-                    nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and FEM_ADJ_RE.match(nxt2):
+        elif w in SECOND_PRON and nxt:
+            if _is_fem_adj(nxt, lex) or \
+                    nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_fem_adj(nxt2, lex):
+                fem += 2
+            elif _is_masc_adj(nxt, lex) or \
+                    nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_masc_adj(nxt2, lex):
+                masc += 2
+        if _is_2fs_form(w, lex):
+            fem += 1
+        elif prev in _ADDR_ADJ_BEFORE and prev not in SECOND_PRON and prev not in FEM_PRON \
+                or not prev and nxt in _QUESTION:
+            # عاملة إيه؟ / شكلك تعبانة / لو تعبانة: the addressee's adjective
+            if _is_fem_adj(w, lex) and w not in FEMALE_NAMES:
                 fem += 1
-        if w in FEM_FORMS:
-            fem += 1
-        elif (_FEM_KI.match(w) and not _KI_NOT.search(w) or _FEM_IKI.search(w)) and not w.startswith("ال"):
-            fem += 1
+            elif _is_masc_adj(w, lex):
+                masc += 1
         t = _voc_target(words, i)
         if t:
             tb = re.sub(r"^ال", "", t)
@@ -266,13 +452,25 @@ def addressee_cues(words):
     return fem, masc
 
 
-def detect_addressee(text: str):
-    """'f' when the sentence has a feminine-addressee cue that outweighs any
+_START_VOC = re.compile(r"^\s*([ء-ي]+)\s*[،,!]")
+_END_VOC = re.compile(r"[،,]\s*([ء-ي]+)\s*[؟?!.]*\s*$")
+
+
+def detect_addressee(text: str, lex=None):
+    """'f' when the text has a feminine-addressee cue that outweighs any
     masculine one, 'm' when it has a masculine cue, else None."""
     raw_fem = len(_KASRA_SUFFIX.findall(text))
     raw_masc = len(_FATHA_SUFFIX.findall(text))
     words = [_bare(w) for w in re.findall("[ء-يً-ْ]+", text)]
-    fem, masc = addressee_cues(words)
+    fem, masc = addressee_cues(words, lex)
+    # a name opening or closing the text before / after a comma is a vocative
+    bt = _bare(text)
+    for m in (_START_VOC.match(bt), _END_VOC.search(bt)):
+        if m:
+            if m.group(1) in FEMALE_NAMES:
+                fem += 2
+            elif m.group(1) in MALE_NAMES:
+                masc += 2
     fem += 2 * raw_fem
     masc += 2 * raw_masc
     if fem and fem >= masc:
@@ -282,86 +480,302 @@ def detect_addressee(text: str):
     return None
 
 
-# ── application on analysed clauses ─────────────────────────────────────────
-
-
-# names that are also common words (جميلة beautiful, أمل hope, نور light):
-# not evidence of a subject or of a proper noun
-NAME_WORDS = frozenset("""
-جميلة جميله أمل امل نور ملك هدى هدي منى مني فرح رحمة سماح إيمان ايمان هبة هبه ندى ندي سحر
-عزة أماني اماني وفاء صفاء هناء سناء ولاء دعاء شروق نعمة جهاد حلا لين علا علي على كريم سامي
-عادل جمال كمال حازم سيف شريف أمين امين صابر سعيد رشا مها
-""".split())
+# ── person of a ت-perfect from context ──────────────────────────────────────
 _NOT_SUBJECT = frozenset("""
-الله لله والله بالله دلوقتي لوقتي ساعتها وقتها ساعتي ساعات أوقات اوقات
+الله لله والله بالله دلوقتي لوقتي ساعتها وقتها ساعتي ساعات أوقات اوقات الساعة الساعه
 """.split())
+_POSS_FEM = re.compile(r"(?:تي|تك|تنا|ته|تها|تهم|تكم)$")
 
 
-def _is_fem_subject(w):
+def _is_fem_subject(w, lex=None, strict=False):
+    """A feminine subject word: هي, a feminine noun, a female name; with
+    ``strict`` only animate ones (a noun after the verb is usually its object
+    unless it is a person or an institution)."""
     if " " in w or w in _NOT_SUBJECT:
         return False
-    if w in THIRD_F or w in FEM_NOUNS or (w in FEMALE_NAMES and w not in NAME_WORDS):
+    for w0 in ((w, w[1:]) if len(w) > 3 and w[0] in "وف" else (w,)):
+        if w0 in THIRD_F or w0 in FEM_ANIMATE or (w0 in FEMALE_NAMES and w0 not in NAME_WORDS):
+            return True
+        if not strict and w0 in FEM_NOUNS:
+            return True
+    if strict:
+        return False
+    w0 = w[1:] if len(w) > 3 and w[0] in "وف" and not w.startswith(("فا", "وا")) else w
+    if w0.startswith("ال") and len(w0) > 4 and (w0.endswith("ة") or w0.endswith("ه") and not w0.endswith(("اه", "له"))):
         return True
-    if w.startswith("ال") and len(w) > 4 and (w.endswith("ة") or w.endswith("ه") and not w.endswith(("اه", "له"))):
-        return True
-    if re.search(r"(?:تي|تك|تنا)$", w) and len(w) >= 5:
-        return True                             # عربيتي, صورتك, شركتنا
+    if _POSS_FEM.search(w0) and len(w0) >= 5 and lex is not None and not lex.tag(w0) \
+            and not lex.is_ambiguous(w0):
+        return True                             # عربيتي, صورتك, شركتنا, مراته
     return False
 
 
-def _subject_before(words, i):
-    """Nearest subject cue before position i: 'f3', 'f2', 'other' or None."""
-    j, seen = i - 1, 0
-    while j >= 0 and seen < 3:
-        w = words[j]
-        if w in _ADVERBS:
-            j -= 1
-            continue
-        if w in FEM_PRON:
-            return "f2"
-        if w in SECOND_PRON or w in SECOND_CONJ:
-            return "2"
-        if w in FIRST_PERSON or w in THIRD_M_OR_OTHER:
-            return "other"
-        if _is_fem_subject(w):
-            return "f3"
-        if w in MALE_NAMES:
-            return "other"
-        seen += 1
-        j -= 1
+def _is_masc_subject(w):
+    for w0 in ((w, w[1:]) if len(w) > 3 and w[0] in "وف" else (w,)):
+        if w0 in THIRD_M or w0 in MASC_SUBJ or (w0 in MALE_NAMES and w0 not in NAME_WORDS):
+            return True
+    return False
+
+
+def pron_person(w):
+    """The person a pronoun word stands for, or None."""
+    if w in FEM_PRON:
+        return "2fs"
+    if w in SECOND_PRON or w in SECOND_CONJ:
+        return "2"
+    if w in FIRST_PERSON:
+        return "1s"
+    if w in THIRD_F:
+        return "3fs"
+    if w in THIRD_M:
+        return "3ms"
+    if w in PLURAL_PRON:
+        return "pl"
     return None
 
 
-def apply(clauses, addressee):
-    """Rewrite the IPA of the units in *clauses* in place.
+_IMPF_3MS = re.compile(r"^(?:و|ف)?(?:(?:ب|ه|ح)ي[ء-ي]{2,}|(?:م|ما)(?:ب|ه)?ي[ء-ي]{2,}ش)$")
+_IMPF_T = re.compile(r"^(?:و|ف)?(?:(?:ب|ه|ح)ت[ء-ي]{2,}|(?:م|ما)(?:ب|ه)?ت[ء-ي]{2,}ش)$")
+_IMPF_1P = re.compile(r"^(?:و|ف)?(?:ب|ه|ح)ن[ء-ي]{2,}$")
+_NOT_IMPF = frozenset("""
+بيت بيتي بيتك بيته بيتنا بنت بنتي بنات بنك تحت تاني تالت تليفون تلاجة تمام تقريبا تقريباً
+هيئة يعني يوم يومين يمكن يلا يا ميت مية ميه ميتين ماتش بتاع بتاعي بتاعك بتاعة بتاعت بتوع
+بنزين هنا هناك هنود ترابيزة تذكرة تذاكر تمن تلات تلاتة تسعة تمانية تانية تانيين بيوت
+بتاعه بتاعها بتاعنا بتاعهم بتاعتي بتاعتك بتاعته بتاعتها مية ميتين بيننا بينهم بينك بينه
+""".split())
 
-    ``addressee``: 'f' or 'm' (the resolved sentence/document setting).
-    Works on unit.ipa (one word for an Arabic unit) before finish_word.
+
+def verb_person(w, lex=None):
+    """The person of a verb form that shows it unambiguously (paradigm tags,
+    then the imperfect prefixes بيـ / بتـ / بنـ): '3fs' '2fs' '1s' '3ms'
+    '23' (بتـ: 2ms or 3fs) 'pl' or None."""
+    from .lexicon import P3FS, P2FS, P1S, P3MS, P23, PPL
+    if w in _NOT_IMPF or w.startswith("ال") or len(w) < 3:
+        return None
+    if lex is not None and lex.is_ambiguous(w):
+        return None
+    m = _lex_tag(lex, w)
+    persons = P3FS | P2FS | P1S | P3MS | P23 | PPL
+    for bit, p in ((P3FS, "3fs"), (P2FS, "2fs"), (P1S, "1s"), (P3MS, "3ms"), (P23, "23"), (PPL, "pl")):
+        if m & bit and not (m & persons & ~bit):
+            return p
+    if m & persons:
+        return None
+    if len(w) < 4:
+        return None
+    if _IMPF_3MS.match(w):
+        return "pl" if w.endswith(("و", "وا")) else "3ms"
+    if _IMPF_T.match(w) and not w.endswith("ة"):
+        if w.endswith(("و", "وا")):
+            return "pl"
+        return "2fs" if w.endswith("ي") else "23"
+    if _IMPF_1P.match(w):
+        return "pl"
+    return None
+
+
+class Target:
+    """What the context asks of one word: the subject person of a ت-perfect
+    ('3fs' / '2fs' / None) and ʔinti for إنت."""
+    __slots__ = ("person", "inti")
+
+    def __init__(self):
+        self.person = None
+        self.inti = False
+
+
+def is_t_target(w, ipa, lex=None):
+    """True when the word is a 1s/2ms perfect that has 3fs / 2fs readings:
+    in the voice's lexicon (also with a clitic), or by the ت shape rule."""
+    if lex is not None:
+        for cand in (w, w[1:] if w[:1] in "وف" and len(w) > 3 else None):
+            if cand and lex.is_ambiguous(cand) and (lex.alternative(cand, "3fs")
+                                                     or lex.alternative(cand, "2fs")):
+                return True
+    if w.endswith("ت"):
+        return t_perfect(w, ipa) or t_perfect(w, ipa, third=True)
+    if _CLITIC_SPELL.search(w) and not _DEFINITE.match(w):
+        return bool(_CLITIC_IPA.match(ipa.replace("ˈ", "").replace("ˌ", "")))
+    return False
+
+
+def plan(seq, addressee, lex=None):
+    """Decide the reading of every ambiguous word of one sentence.
+
+    ``seq``: the sentence's words in order, as (bare text, raw text, IPA or
+    None, clause index). ``addressee``: 'f' or 'm'. Returns a list of
+    :class:`Target`, one per word.
     """
-    for units in clauses:
-        words = [_bare(u.text) for u in units]
-        for i, u in enumerate(units):
-            if u.fixed or len(u.ipa) != 1:
+    words = [s[0] for s in seq]
+    n = len(words)
+    out = [Target() for _ in range(n)]
+    clause_of = [s[3] for s in seq]
+    topic = None              # person of the last subject seen in the sentence
+    second_ctx = any(pron_person(w) in ("2", "2fs") for w in words)
+    voc_ctx = any(w == "يا" for w in words)
+    first_ctx = any(w in FIRST_PERSON for w in words)
+
+    def same_clause(j, i):
+        return 0 <= j < n and clause_of[j] == clause_of[i]
+
+    def subject_before(i):
+        """Person of the subject right before word i (pronoun / noun)."""
+        j = i - 1
+        steps = 0
+        while same_clause(j, i) and steps < 4:
+            w = words[j]
+            p = pron_person(w)
+            if p:
+                return p
+            if w in _ADVERBS or w in _REL:
+                if w in _REL and same_clause(j - 1, i):
+                    pw = words[j - 1]
+                    if _is_fem_subject(pw, lex):
+                        return "3fs"
+                    if _is_masc_subject(pw):
+                        return "3ms"
+                    return None
+                j -= 1
+                steps += 1
                 continue
-            w = words[i]
-            raw = u.text
-            ipa = u.ipa[0]
-            kasra_k = raw.endswith("كِ") or raw.endswith("كِ")
-            fatha_k = raw.endswith("كَ")
-            # pronoun ـك
-            if (addressee == "f" and not fatha_k or kasra_k) and is_k_suffix(w):
-                u.ipa = [fem_k(ipa)]
+            opens = not same_clause(j - 1, i) or words[j - 1] in _CLAUSE_OPEN
+            if _is_fem_subject(w, lex, strict=not opens):
+                return "3fs"
+            if _is_masc_subject(w):
+                return "3ms"
+            if verb_person(w, lex) or (seq[j][2] is not None and is_t_target(w, seq[j][2], lex)):
+                return None           # another verb: its subject is not ours
+            if w in _CLAUSE_OPEN:
+                return None
+            j -= 1
+            steps += 1
+        return None
+
+    def subject_after(i):
+        j = i + 1
+        steps = 0
+        while same_clause(j, i) and steps < 3:
+            w = words[j]
+            p = pron_person(w)
+            if p in ("3fs", "1s", "2fs"):
+                return p
+            if _is_fem_subject(w, lex, strict=True):
+                return "3fs"
+            if _is_masc_subject(w):
+                return "3ms"
+            if w in _ADVERBS:
+                j += 1
+                steps += 1
                 continue
-            # إنت
-            if addressee == "f" and w in SECOND_PRON:
-                u.ipa = [fem_inta(ipa)]
+            return None
+        return None
+
+    def next_verb(i):
+        j = i + 1
+        while same_clause(j, i) and j <= i + 4:
+            w = words[j]
+            if pron_person(w) or _is_fem_subject(w, lex, strict=True) or _is_masc_subject(w) \
+                    or w in _CLAUSE_OPEN:
+                return None
+            p = verb_person(w, lex)
+            if p:
+                return p
+            j += 1
+        return None
+
+    for i in range(n):
+        w, raw, ipa, _ = seq[i]
+        p = pron_person(w)
+        if p:
+            topic = ("2fs" if addressee == "f" else "2ms") if p == "2" else p
+            continue
+        if ipa is None:
+            continue
+        if (i == 0 or clause_of[i - 1] != clause_of[i] or words[i - 1] in _CLAUSE_OPEN) \
+                and not is_t_target(w, ipa, lex) and not verb_person(w, lex):
+            # a noun opening its clause is the topic of what follows
+            # (مامتي، لما رجعت ... ; أحمد، لما رجع ...)
+            if _is_fem_subject(w, lex):
+                topic = "3fs"
                 continue
-            # perfect in ـت
-            if w.endswith("ت"):
-                kasra_t = raw.endswith("تِ")
-                subj = _subject_before(words, i)
-                if kasra_t or subj == "f2" or (addressee == "f" and subj == "2"):
-                    if t_perfect(w, ipa):
-                        u.ipa = [fem_t(ipa)]
-                elif subj == "f3" and t_perfect(w, ipa, third=True):
-                    u.ipa = [third_f(ipa)]
+            if _is_masc_subject(w):
+                topic = "3ms"
+                continue
+        if not is_t_target(w, ipa, lex):
+            vp = verb_person(w, lex)
+            if vp in ("3fs", "2fs", "1s", "3ms", "pl"):
+                topic = vp
+            elif vp == "23" and topic not in ("3fs", "2ms", "2fs"):
+                topic = ("2fs" if addressee == "f" else "2ms") if second_ctx else "3fs"
+            continue
+        # a ت-perfect (or ت + clitic): 1s/2ms unless the context says otherwise
+        person = None
+        if raw.endswith("تِ"):
+            person = "2fs"
+        elif raw.endswith("تْ"):
+            person = "3fs"
+        elif raw.endswith(("تَ", "تُ")):
+            person = "1s"
+        if person is None:
+            sb = subject_before(i)
+            if sb is not None:
+                person = ("2fs" if addressee == "f" else "2ms") if sb == "2" else sb
+        if person is None:
+            person = subject_after(i)
+        if person is None:
+            nv = next_verb(i)
+            if nv in ("1s", "3fs", "2fs"):
+                person = nv
+            elif nv == "23":
+                if second_ctx:
+                    person = "2fs" if addressee == "f" else "2ms"
+                elif topic != "1s" and not first_ctx:
+                    person = "3fs"
+        if person is None and topic in ("3fs", "2fs", "1s", "2ms"):
+            person = topic
+        if person is None and addressee == "f" and (second_ctx or voc_ctx) and not first_ctx:
+            person = "2fs"
+        if person is None and not first_ctx and topic is None:
+            # a feminine adjective / participle right after the verb, no other
+            # subject in sight: رجعت تعبانة (3fs; a 1s speaker says أنا)
+            j = i + 1
+            while same_clause(j, i) and j <= i + 3:
+                wj = words[j]
+                if _is_fem_adj(wj, lex) and wj not in FEMALE_NAMES and \
+                        not (words[j - 1].startswith("ال") or j > i + 1 and words[j - 1].endswith("ة")):
+                    person = "3fs"
+                    break
+                if _is_masc_adj(wj, lex):
+                    break
+                j += 1
+        topic = person or "1s"
+        if person in ("3fs", "2fs"):
+            out[i].person = person
+    if addressee == "f":
+        for i in range(n):
+            if seq[i][2] is not None and words[i] in SECOND_PRON:
+                out[i].inti = True
+    return out
+
+
+def apply(clauses, addressee, lex=None):
+    """The shape rules only (no lexicon readings), on the units of
+    ``clauses`` in place; the pipeline uses :func:`plan` + the lexicon."""
+    seq, units = [], []
+    for ci, cl in enumerate(clauses):
+        for u in cl:
+            ok = not u.fixed and len(u.ipa) == 1
+            seq.append((_bare(u.text), u.text, u.ipa[0] if ok else None, ci))
+            units.append(u)
+    for u, t, (w, raw, ipa, _) in zip(units, plan(seq, addressee, lex), seq):
+        if ipa is None:
+            continue
+        new = ipa
+        if t.person == "3fs":
+            new = third_f(new)
+        elif t.person == "2fs" and w.endswith("ت"):
+            new = fem_t(new)
+        if t.inti:
+            new = fem_inta(new)
+        if (addressee == "f" and not raw.endswith("كَ") or raw.endswith("كِ")) and is_k_suffix(w):
+            new = fem_k(new)
+        u.ipa = [new]

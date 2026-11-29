@@ -61,7 +61,7 @@ _TRIPLE = re.compile(r"([^" + V + r"ː])\1\1+")
 # ── 4-6 ─────────────────────────────────────────────────────────────────────
 # a proclitic CV before a vowel-initial host: espeak sometimes drops the
 # host's glottal (وآه wiaːh); the glide rule below would then make it wjaːh.
-_PROCLITIC_HIATUS = re.compile(r"^([wblf]i)(?=[" + V + r"])")
+_PROCLITIC_HIATUS = re.compile(r"^([wblf]i|wu)(?=[" + V + r"])")
 # An unstressed i between a consonant and another vowel is a glide in Cairene:
 # تليفزيونات tilifizjunaːt, ثانية saːnja. espeak reads the و / ي of a loanword
 # as a full vowel, leaving two vowels in a row -- a sequence the model has no
@@ -73,7 +73,7 @@ _BACK_PAIR = re.compile(r"(?:ɑː?aː?|aː?ɑː?)")
 # ── 7-11 ────────────────────────────────────────────────────────────────────
 _LONG = re.compile(r"([" + V + r"])ː")
 _INITIAL_VOWEL = re.compile(r"^(?=[" + V + r"])")
-_PROCLITIC_GLOTTAL = re.compile(r"^((?:li|wi|bi|fi|ha|ʕa|ka)ʔ)ʔ")
+_PROCLITIC_GLOTTAL = re.compile(r"^((?:li|wi|wu|bi|fi|ha|ʕa|ka)ʔ)ʔ")
 
 
 def strip_markup(ph: str) -> str:

@@ -21,10 +21,11 @@ layer, ported and extended:
     phonemes  (strict: only TTS tokens -- validate_tts_tokens -- or an exception)
 """
 
+import difflib
 import re
 from functools import lru_cache
 
-from . import gender, sandhi
+from . import gender, lexicon, sandhi
 from .clean import clean_phonemes
 from .normalize import analyse, latin_mode, normalize_text
 from .phonemize import phonemize_words, resolve_espeak, verify_arz_voice
@@ -47,9 +48,9 @@ __all__ = [
 # a final haraka on the suffix ك / ت is a gender cue that espeak mangles
 # (بحبكِ bˈaħbki, كتبتِ katbˈati): it is read by the gender pass and
 # stripped from what espeak sees
-_SUFFIX_HARAKA = re.compile("(?<=[كت])[َِ]$")
+_SUFFIX_HARAKA = re.compile("(?<=[كت])[َُِْ]$")
 _ARTICLE_HAMZA = re.compile("^(?:و|ف|ب|ك)?(?:ال|لل)[أإآ]")
-_ARTICLE_VOWEL = re.compile(r"^(ʔ?il|(?:wi|fi|fa|bi|ka|li)l)(?=[aeiouɑ])")
+_ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ])")
 _FINAL_YA = re.compile("ي[\u064B-\u0652]*$")
 # what the arz voice emits for Arabic letters (0 other symbols in 61k corpus
 # phrases); anything else is a fallback reading
@@ -101,6 +102,10 @@ class EgyptianG2P:
         self.latin_transliterated = 0
         self.unknown_dropped = 0
         self._cache = {}
+        self.lex = lexicon.for_root(self.espeak_root)
+        ws = lexicon.live_word_sets(self.espeak_root)
+        if ws:
+            gender.use_word_sets(*ws)
 
     # ── espeak, one record per word, cached ─────────────────────────────────
     def _raw(self, texts):
@@ -134,9 +139,9 @@ class EgyptianG2P:
             out.append(p)
         return out, unstressed
 
-    def _finish(self, analysis, raw_text, addressee):
-        clauses = analysis.clauses
-        for units in clauses:
+    def _prepare(self, analysis):
+        """espeak output of every unit -> prepared IPA words (+ the word fixes)."""
+        for units in analysis.clauses:
             for u in units:
                 if u.fixed:
                     u.ipa = [prepare_word(w) for w in u.ipa if w]
@@ -151,10 +156,133 @@ class EgyptianG2P:
                 # glottal: الأول ʔilʔawwil (espeak: ilawwil)
                 if not u.fixed and len(u.ipa) == 1 and _ARTICLE_HAMZA.match(u.text):
                     u.ipa[0] = _ARTICLE_VOWEL.sub(r"\1ʔ", u.ipa[0], count=1)
-        addr = addressee or self.addressee
-        if addr == "auto":
-            addr = gender.detect_addressee(raw_text) or "m"
-        gender.apply(clauses, addr)
+
+    def _context(self, group, addressee):
+        """Context gender over one sentence (a group of analyses): the plan,
+        then the readings it asks for, from the voice's lexicon (one batched
+        espeak call over the whole batch) or the shape rules."""
+        lex = self.lex
+        units, seq, ci = [], [], 0
+        for a in group:
+            for cl in a.clauses:
+                for u in cl:
+                    ok = not u.fixed and len(u.ipa) == 1
+                    seq.append((gender._bare(u.text), u.text, u.ipa[0] if ok else None, ci))
+                    units.append(u)
+                ci += 1
+        # مالك is maːlak "what's with you" (espeak: the name / owner maːlik),
+        # except as the head of a construct (مالك الشقة)
+        for k, (w, raw, ipa, c) in enumerate(seq):
+            if ipa and w in ("مالك", "ومالك", "فمالك", "مالكش") and re.search(r"maːlik(ʃ?)$", ipa):
+                nxt = seq[k + 1][0] if k + 1 < len(seq) and seq[k + 1][3] == c else ""
+                if not nxt.startswith("ال"):
+                    ipa = re.sub(r"maːlik(ʃ?)$", r"maːlak\1", ipa)
+                    units[k].ipa = [ipa]
+                    seq[k] = (w, raw, ipa, c)
+        targets = gender.plan(seq, addressee, lex)
+        jobs = []
+        for u, t, (w, raw, ipa, _) in zip(units, targets, seq):
+            if ipa is None:
+                continue
+            k_f = (addressee == "f" and not raw.endswith("كَ") or raw.endswith("كِ")) and gender.is_k_suffix(w)
+            if t.person or k_f or t.inti:
+                jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": None, "host": None,
+                             "addr": addressee})
+        return jobs
+
+    def _resolve(self, jobs):
+        """For each job asking for another person: the lexicon reading, of the
+        lemma whose default reading is the one espeak actually said."""
+        lex = self.lex
+        if lex is None:
+            return
+        need = []
+        for j in jobs:
+            if not j["t"].person:
+                continue
+            w = j["w"]
+            cands = [(w, None)]
+            if w[:1] in "وف" and len(w) > 3 and not lex.is_ambiguous(w):
+                cands.append((w[1:], w[1:]))
+            j["cands"] = cands
+            j["known"] = any(lex.is_ambiguous(c) for c, _ in cands)
+            for c, _ in cands:
+                bs = lex.bases(c)
+                if len(bs) > 1:
+                    need += ["[[" + lexicon.spread(b) + "]]" for b in bs]
+                if _:
+                    need.append(c)
+        said = dict(zip(need, self._raw(need))) if need else {}
+
+        def plain(x):
+            return prepare_word(x.split()[0]) if x and x.split() else ""
+
+        for j in jobs:
+            if not j.get("cands"):
+                continue
+            t, k_f = j["t"], j["k"]
+            for spelling, host in j["cands"]:
+                if not lex.is_ambiguous(spelling):
+                    continue
+                default = j["u"].ipa[0]
+                if host:
+                    h = plain(said.get(host, ""))
+                    if not (h and default.endswith(h) and len(default) > len(h)):
+                        continue
+                    default = h
+                base = None
+                bs = lex.bases(spelling)
+                if len(bs) > 1:
+                    # the reading espeak said, else the closest one (سلمت: espeak
+                    # sallamt, the rows silimt / sallimt)
+                    base = max(bs, key=lambda b: difflib.SequenceMatcher(
+                        None, plain(said.get("[[" + lexicon.spread(b) + "]]", "")), default).ratio())
+                mn = lex.alternative(spelling, t.person, "f" if k_f else None, base=base)
+                if mn:
+                    j["mn"], j["host"] = mn, host
+                    j["k_done"] = k_f and lex.alternative(spelling, t.person, base=base) != mn
+                    break
+
+    def _apply_jobs(self, jobs):
+        from .lexicon import spread
+        keys = []
+        for j in jobs:
+            if j["mn"]:
+                keys.append("[[" + spread(j["mn"]) + "]]")
+                if j["host"]:
+                    keys.append(j["host"])
+        raws = dict(zip(keys, self._raw(keys))) if keys else {}
+        for j in jobs:
+            u, w, t = j["u"], j["w"], j["t"]
+            ipa = u.ipa[0]
+            done_k = False
+            if j["mn"]:
+                alt = prepare_word(raws["[[" + spread(j["mn"]) + "]]"].split()[0]) \
+                    if raws.get("[[" + spread(j["mn"]) + "]]") else ""
+                if alt and j["host"]:
+                    host = prepare_word(raws.get(j["host"], "").split()[0]) if raws.get(j["host"]) else ""
+                    full = ipa
+                    if host and full.endswith(host) and len(full) > len(host):
+                        alt = full[:-len(host)] + alt
+                    else:
+                        alt = ""
+                if alt:
+                    ipa = alt
+                    done_k = j.get("k_done", False)
+            elif t.person and not j.get("known"):
+                # a spelling the lexicon does not list: the shape rules
+                if t.person == "3fs" and (gender.t_perfect(w, ipa, third=True) or not w.endswith("ت")):
+                    ipa = gender.third_f(ipa)
+                elif t.person == "2fs" and w.endswith("ت") and gender.t_perfect(w, ipa):
+                    ipa = gender.fem_t(ipa)
+            if t.inti:
+                ipa = gender.fem_inta(ipa)
+            if j["k"] and not done_k:
+                ipa = gender.fem_k(ipa)
+            u.ipa = [ipa]
+
+    def _finish(self, analysis, raw_text):
+        clauses = analysis.clauses
         out = []
         for units in clauses:
             for u in units:
@@ -184,35 +312,65 @@ class EgyptianG2P:
             validate_vocab(ph, raw_text)
         return ph
 
+    def _run(self, groups, addressee):
+        """groups: list of lists of raw texts; the texts of one group share
+        their context (one sentence split into phrases)."""
+        if addressee not in (None, "auto", "m", "f"):
+            raise ValueError(f"addressee must be auto, m or f, not {addressee!r}")
+        groups = [[t or "" for t in g] for g in groups]
+        analyses = [[analyse(t, self.latin) for t in g] for g in groups]
+        keys = []
+        for g in analyses:
+            for a in g:
+                self.latin_dropped += a.stats["latin_dropped"]
+                self.latin_transliterated += a.stats["latin_transliterated"]
+                for units in a.clauses:
+                    for u in units:
+                        if not u.fixed:
+                            u.raw = _SUFFIX_HARAKA.sub("", u.text)
+                            keys.append(u.raw)
+        raws = iter(self._raw(keys))
+        for g in analyses:
+            for a in g:
+                for units in a.clauses:
+                    for u in units:
+                        if not u.fixed:
+                            u.raw = next(raws)
+                self._prepare(a)
+        jobs = []
+        for g, texts in zip(analyses, groups):
+            addr = addressee or self.addressee
+            if addr == "auto":
+                addr = gender.detect_addressee(" ، ".join(texts), self.lex) or "m"
+            jobs += self._context(g, addr)
+        self._resolve(jobs)
+        self._apply_jobs(jobs)
+        return [[(a.display, self._finish(a, t)) for a, t in zip(g, texts)]
+                for g, texts in zip(analyses, groups)]
+
     def process(self, raw_text: str, addressee: str | None = None) -> tuple:
         """Full pipeline for one text. Returns (display_text, phonemes)."""
         return self.process_batch([raw_text], addressee=addressee)[0]
 
     def process_batch(self, raw_texts: list, addressee: str | None = None) -> list:
         """Full pipeline for many texts (one batched espeak call for all the
-        words not seen before). ``addressee`` overrides the instance setting
-        for this call: ``"auto"``, ``"m"`` or ``"f"``."""
-        if addressee not in (None, "auto", "m", "f"):
-            raise ValueError(f"addressee must be auto, m or f, not {addressee!r}")
-        raw_texts = list(raw_texts)
-        analyses = [analyse(raw or "", self.latin) for raw in raw_texts]
-        keys = []
-        for a in analyses:
-            self.latin_dropped += a.stats["latin_dropped"]
-            self.latin_transliterated += a.stats["latin_transliterated"]
-            for units in a.clauses:
-                for u in units:
-                    if not u.fixed:
-                        u.raw = _SUFFIX_HARAKA.sub("", u.text)
-                        keys.append(u.raw)
-        raws = iter(self._raw(keys))
-        for a in analyses:
-            for units in a.clauses:
-                for u in units:
-                    if not u.fixed:
-                        u.raw = next(raws)
-        return [(a.display, self._finish(a, raw or "", addressee))
-                for a, raw in zip(analyses, raw_texts)]
+        words not seen before). Each text is its own context. ``addressee``
+        overrides the instance setting for this call: ``"auto"``, ``"m"`` or
+        ``"f"``."""
+        return [r[0] for r in self._run([[t] for t in raw_texts], addressee)]
+
+    def process_phrases(self, phrases: list, addressee: str | None = None) -> list:
+        """The phrases of ONE sentence (split at its pauses by the caller):
+        each is phonemized on its own (sandhi stops at the pause), but they
+        share their context -- the addressee and the subject of a verb carry
+        over (يا مريم، نفسك ... / مامتي، لما رجعت ...). Returns
+        [(display_text, phonemes)] per phrase."""
+        return self._run([list(phrases)], addressee)[0] if phrases else []
+
+    def process_sentences(self, groups: list, addressee: str | None = None) -> list:
+        """Many sentences at once, each a list of phrases (process_phrases
+        over a batch, one espeak call)."""
+        return self._run([list(g) for g in groups], addressee)
 
     def __call__(self, raw_text: str, addressee: str | None = None) -> str:
         """Convenience: return just the phonemes."""

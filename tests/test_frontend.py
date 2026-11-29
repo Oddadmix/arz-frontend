@@ -2,7 +2,8 @@
 
 Expected phoneme strings are grounded by running the pipeline against the
 fork's built ``arz`` voice (the stable v3 build,
-``ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v3/build``) and checked
+``ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v4/build``, v4 phonology:
+wu-, e/o next to ħ/ʕ, emphasis spread, q in learned words) and checked
 by hand against Cairene; they are regression pins, not guesses. Every
 pipeline output is also checked against the strict TTS token set (the 25
 consonants, 12 vowels and the stress marks of tiny_voca/text.py).
@@ -33,7 +34,7 @@ from arz_frontend.postprocess import (break_ccc, cairene_stress, finish_word, in
                                       shorten_vcc)
 from arz_frontend.vocab import tts_tokens
 
-ESPEAK_ROOT = os.environ.get("ARZ_ESPEAK_ROOT", "/opt/projects/math-gsk8/espeak-ng-v3/build")
+ESPEAK_ROOT = os.environ.get("ARZ_ESPEAK_ROOT", "/opt/projects/math-gsk8/espeak-ng-v4/build")
 PARQUET = os.environ.get("ARZ_CORPUS_PARQUET", "/home/hatch/workspace/data/egyptian.parquet")
 MANIFEST = os.environ.get("ARZ_MANIFEST", "/opt/projects/arz-data/manifest.jsonl")
 
@@ -299,7 +300,7 @@ class TestNumberWords(unittest.TestCase):
 # ── pipeline ────────────────────────────────────────────────────────────────
 class TestPipeline(PinCase):
     def test_clean_sentence(self):
-        self.assertEqual(g2p()("أهلاً وسهلاً بيكم"), "ʔˈahlan wisˈahlan bˈiːkum")
+        self.assertEqual(g2p()("أهلاً وسهلاً بيكم"), "ʔˈahlan wusˈahlan bˈiːkum")
 
     def test_digits_expanded_no_digits_survive(self):
         # Changed: 3 before a counted noun is the construct talat (was talaːta)
@@ -362,7 +363,7 @@ class TestPipeline(PinCase):
         self.assertEqual(text_to_phonemes("إنت فين؟", espeak_root=ESPEAK_ROOT), "ʔˈinta fˈeːn")
 
     def test_salawat_ligature_voiced(self):
-        self.assertEqual(g2p()("ﷺ"), "sˈɑlla ʔallˈaːh ʕˈaleː wisˈallam")
+        self.assertEqual(g2p()("ﷺ"), "sˈɑllɑ ʔallˈaːh ʕalˈeːh wusˈallam")
 
     def test_urdu_dal_mapped(self):
         self.assertEqual(g2p()("ڈال"), "dˈaːl")
@@ -394,7 +395,7 @@ class TestWordLevel(PinCase):
 
     def test_long_vowels(self):
         self.check([
-            ("مافيش", "mafˈiːʃ"), ("ساعتين", "saʕtˈeːn"), ("محتاجين", "miħtaɡˈiːn"),
+            ("مافيش", "mafˈiːʃ"), ("ساعتين", "saʕtˈeːn"), ("محتاجين", "meħtaɡˈiːn"),
             ("بتاعهم", "bitˈaʕhum"), ("مكانها", "makˈanha"),
         ])
 
@@ -403,7 +404,7 @@ class TestWordLevel(PinCase):
 
     def test_initial_glottal_consistent(self):
         self.check([("أكتر", "ʔˈaktar"), ("أكبر", "ʔˈakbar"), ("أنا", "ʔˈana"), ("اللي", "ʔˈilli"),
-                    ("الأول", "ʔilʔˈawwil"), ("للأسف", "lilʔˈasaf"), ("والأهلي", "wilʔˈahli")])
+                    ("الأول", "ʔilʔˈawwil"), ("للأسف", "lilʔˈasaf"), ("والأهلي", "wulʔˈahli")])
 
     def test_no_double_glottal_after_proclitic(self):
         for t in ("بأمرك", "لإسبانيا", "بإحساس"):
@@ -436,7 +437,7 @@ class TestNumbers(PinCase):
             ("5 أيام", "xˈamas tijjˈaːm"),
             ("10 دقايق", "ʕˈaʃar daʔˈaːjiʔ"),
             ("3 آلاف جنيه", "tˈalat talˈaːf ɡinˈeːh"),
-            ("3 مقابل 1", "talˈaːta muʔˈaːbil wˈaːħid"),
+            ("3 مقابل 1", "talˈaːta muqˈaːbil wˈaːħid"),
             ("الساعة 3 الصبح", "ʔissˈaːʕa talˈaːta ʔessˈobħ"),
         ])
 
@@ -513,7 +514,7 @@ class TestNumbers(PinCase):
 
     def test_minus_and_degrees(self):
         self.check([
-            ("الحرارة -3", "ʔilħarˈaːra nˈaːʔes talˈaːta"),
+            ("الحرارة -3", "ʔilħarˈaːra nˈɑːʔes talˈaːta"),
             ("30°", "talatˈiːn dˈaraɡa"),
             ("5°", "xˈamas darɡˈaːt"),
         ])
@@ -549,12 +550,12 @@ class TestAbbreviations(PinCase):
         self.check([
             ("د. أحمد", "duktˈoːr ʔˈaħmad"),
             ("أ. منى", "ʔustˈaːza mˈuna"),
-            ("م. محمد", "muhˈandis muħˈammad"),
+            ("م. محمد", "muhˈandis moħˈammad"),
         ])
 
     def test_tatweel_proclitics(self):
         self.check([
-            ("الـ بيت", "ʔilbˈeːt"), ("بـ الفلوس", "bilfilˈuːs"), ("لـ محمد", "limuħˈammad"),
+            ("الـ بيت", "ʔilbˈeːt"), ("بـ الفلوس", "bilfilˈuːs"), ("لـ محمد", "limoħˈammad"),
             ("الـ WiFi", "ʔilwajfˈaːj"),
         ])
 
@@ -625,8 +626,8 @@ class TestSandhi(PinCase):
         self.check([
             ("في البيت", "fˈi lbˈeːt"),
             ("على الفاضي", "ʕˈala lfˈɑːdi"),
-            ("في الشارع", "fˈi ʃʃˈaːriʕ"),
-            ("على الأرض", "ʕˈala lʔˈard"),
+            ("في الشارع", "fˈi ʃʃˈaːreʕ"),
+            ("على الأرض", "ʕˈala lʔˈɑrd"),
             ("ده اللي", "dˈa llˈi"),
         ])
 
@@ -639,14 +640,14 @@ class TestSandhi(PinCase):
 
     def test_elision_placement_previous(self):
         g = EgyptianG2P(espeak_root=ESPEAK_ROOT, elision="previous")
-        self.check([("في البيت", "fˈil bˈeːt"), ("في الشارع", "fˈiʃ ʃˈaːriʕ")], g=g)
+        self.check([("في البيت", "fˈil bˈeːt"), ("في الشارع", "fˈiʃ ʃˈaːreʕ")], g=g)
         g = EgyptianG2P(espeak_root=ESPEAK_ROOT, elision="off")
         self.check([("في البيت", "fˈi ʔilbˈeːt")], g=g)
 
     def test_construct_state(self):
         self.check([
             ("شوية ملح", "ʃwˈajjit mˈalħ"),
-            ("خدمة العملاء", "xˈidmit ʔilʕamlˈaːʔ"),
+            ("خدمة العملاء", "xˈidmit ʔilʕomalˈaːʔ"),
             ("جامعة القاهرة", "ɡˈamʕit ʔilqaːhˈira"),
             ("مدينة نصر", "madˈiːnit nˈɑsr"),
             ("كوباية الشاي", "kubbˈaːjit ʔiʃʃˈaːj"),
@@ -654,14 +655,14 @@ class TestSandhi(PinCase):
 
     def test_construct_state_negative(self):
         self.check([
-            ("حاجة حلوة", "ħˈaːɡa ħˈilwa"),                  # adjective: no partner
+            ("حاجة حلوة", "ħˈaːɡa ħˈelwa"),                  # adjective: no partner
             ("حاجة جميلة جدا", "ħˈaːɡa ɡamˈiːla ɡˈiddan"),   # a name-word, not a name
             ("الشركة الكبيرة", "ʔiʃʃˈirka lkibˈiːra"),        # definite head
             ("شوية، ملح", "ʃwˈajja mˈalħ"),                  # pause
             ("أهم حاجة البركة", "ʔahˈamm ħˈaːɡa lbˈaraka"),  # predicate after an elative
-            ("على فكرة الموضوع", "ʕˈala fˈikra lmawdˈoːʕ"),  # idiom
+            ("على فكرة الموضوع", "ʕˈala fˈikra lmɑwdˈuːʕ"),  # idiom
             ("كل حاجة بالصوت", "kˈull ħˈaːɡa bessˈoːt"),     # a prepositional phrase
-            ("كده الموضوع", "kˈida lmawdˈoːʕ"),              # adverb in ه
+            ("كده الموضوع", "kˈida lmɑwdˈuːʕ"),              # adverb in ه
         ])
 
     def test_construct_off(self):
@@ -671,7 +672,7 @@ class TestSandhi(PinCase):
     def test_epenthesis_flag(self):
         self.check([("كل حاجة", "kˈull ħˈaːɡa")])          # default off
         g = EgyptianG2P(espeak_root=ESPEAK_ROOT, epenthesis=True)
-        self.check([("كل حاجة", "kˈulli ħˈaːɡa"), ("بنت حلوة", "bˈinti ħˈilwa"),
+        self.check([("كل حاجة", "kˈulli ħˈaːɡa"), ("بنت حلوة", "bˈinti ħˈelwa"),
                     ("كل، حاجة", "kˈull ħˈaːɡa")], g=g)
 
 
@@ -680,7 +681,7 @@ class TestGender(PinCase):
     def test_default_masculine(self):
         self.check([
             ("عندك حق", "ʕˈandak ħˈaʔʔ"),
-            ("بحبك أوي", "baħˈibbak ʔˈawi"),
+            ("بحبك أوي", "baħˈebbak ʔˈawi"),
             ("إنت عملت إيه؟", "ʔˈinta ʕamˈalt ʔˈeːh"),
             ("يا أحمد، عندك حق", "jˈa ʔˈaħmad ʕˈandak ħˈaʔʔ"),
             ("إزيك يا باشا", "ʔizzˈajjak jˈa bˈaːʃa"),
@@ -689,7 +690,7 @@ class TestGender(PinCase):
     def test_feminine_pronoun_cue(self):
         self.check([
             ("إنتي عاملة إيه؟ أنا مستنيك", "ʔˈinti ʕˈamla ʔˈeːh ʔˈana mistannˈiːki"),
-            ("إنتي روحت فين؟", "ʔˈinti rˈuħti fˈeːn"),
+            ("إنتي روحت فين؟", "ʔˈinti rˈoħti fˈeːn"),
             ("انتي ما قلتليش ليه؟", "ʔˈinti mˈa ʔultilˈiːʃ lˈeːh"),
         ])
 
@@ -698,7 +699,7 @@ class TestGender(PinCase):
             ("يا مدام، عندك حق", "jˈa madˈaːm ʕˈandik ħˈaʔʔ"),
             ("يا أستاذة، ممكن أسألك؟", "jˈa ʔustˈaːza mˈumkin ʔasʔˈalik"),
             ("يا حبيبتي، ربنا يخليك", "jˈa ħabˈibti rabbˈina jixallˈiːki"),
-            ("يا ماما، أنا بحبك", "jˈa mˈaːma ʔˈana baħˈibbik"),
+            ("يا ماما، أنا بحبك", "jˈa mˈaːma ʔˈana baħˈebbik"),
             ("إزيك يا هبة", "ʔizzˈajjik jˈa hˈiba"),
             ("إنت عملت إيه يا منى؟", "ʔˈinti ʕamˈalti ʔˈeːh jˈa mˈuna"),
             ("شكرا ليك يا سارة", "ʃˈukran lˈiːki jˈa sˈaːra"),
@@ -706,27 +707,27 @@ class TestGender(PinCase):
 
     def test_agreement_cue(self):
         self.check([
-            ("إنت تعبانة النهارده؟", "ʔˈinti tiʕbˈaːna nnahˈarda"),
+            ("إنت تعبانة النهارده؟", "ʔˈinti taʕbˈaːna nnahˈarda"),
             ("انت كويسة؟ عندك حاجة؟", "ʔˈinti kuwajjˈisa ʕˈandik ħˈaːɡa"),
         ])
 
     def test_explicit_form_cue(self):
         self.check([
-            ("ربنا يخليكي ويحفظك", "rabbˈina jixallˈiːki wijiħfˈɑzik"),
+            ("ربنا يخليكي ويحفظك", "rabbˈina jixallˈiːki wujeħfˈɑzik"),
             ("خليكي معايا، عندك وقت؟", "xallˈiːki maʕˈaːja ʕˈandik wˈaʔt"),
         ])
 
     def test_given_kasra(self):
         self.check([
-            ("بحبكِ", "baħˈibbik"),
+            ("بحبكِ", "baħˈebbik"),
             ("عليكِ", "ʕalˈeːki"),
             ("كتبتِ الجواب", "katˈabti lɡawˈaːb"),       # -ti is vowel-final: elision
-            ("معاكِ ومعاك", "maʕˈaːki wimaʕˈaːki"),
+            ("معاكِ ومعاك", "maʕˈaːki wumaʕˈaːki"),
             ("نفسكَ", "nˈafsak"),
         ])
 
     def test_negation_forms(self):
-        self.check([("يا مدام، مبحبكش", "jˈa madˈaːm mabaħbikˈiːʃ")])
+        self.check([("يا مدام، مبحبكش", "jˈa madˈaːm mabaħebbikˈiːʃ")])
 
     def test_first_person_verb_untouched(self):
         self.check([("أنا عملت كده عشانك يا مريم", "ʔˈana ʕamˈalt kˈida ʕaʃˈaːnik jˈa mˈarjam")])
@@ -751,7 +752,7 @@ class TestGender(PinCase):
         self.check([
             ("هي عملت كده", "hˈijja ʕˈamalit kˈida"),
             ("البنت كتبت الجواب", "ʔilbˈint kˈatabit ʔilɡawˈaːb"),
-            ("مراتي طبخت النهارده", "mirˈaːti tˈɑbaxit ʔinnahˈarda"),
+            ("مراتي طبخت النهارده", "mirˈaːti tˈɑbɑxit ʔinnahˈarda"),
             ("هي فهمت", "hˈijja fˈihmit"),            # with syncope
             ("أنا كتبت الجواب", "ʔˈana katˈabt ʔilɡawˈaːb"),
             ("هي قلت", "hˈijja ʔˈult"),               # hollow: 3fs is قالت
@@ -862,3 +863,63 @@ def pytest_import_pandas(testcase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ── context gender over a whole sentence (egy-v2 round 2) ──────────────────
+DEV = os.path.join(os.path.dirname(__file__), "dev")
+
+
+def _dev_rows(name):
+    with open(os.path.join(DEV, name), encoding="utf-8") as f:
+        return [line.rstrip("\n").split("\t") for line in f if line.strip() and not line.startswith("#")]
+
+
+class TestContext(PinCase):
+    def target_ipa(self, sentence, word, **kw):
+        """The IPA of ``word`` in ``sentence``, read as tiny_voca reads it:
+        split at the pauses, the phrases sharing one context."""
+        import re as _re
+        phrases = [p.strip() for p in _re.split("[،,.؟?!:;؛…]+", sentence) if p.strip()]
+        out = []
+        for _, ph in g2p().process_phrases(phrases, **kw):
+            out += ph.split()
+        toks = _re.findall("[ء-يً-ْ]+", sentence)
+        self.assertEqual(len(out), len(toks), (sentence, out))
+        return out[toks.index(word)].replace("ˈ", "").replace("ˌ", "")
+
+    def test_dev_set(self):
+        # my own sentences (tests/dev/context_gender.tsv); the expected forms
+        # follow the voice's base readings, which move with the espeak tree,
+        # so the gate is a rate, and every miss is printed
+        rows = list(_dev_rows("context_gender.tsv"))
+        got = [self.target_ipa(r[0], r[1]) for r in rows]
+        bad = [(r[0], r[2], x) for r, x in zip(rows, got) if x != r[2]]
+        for b in bad:
+            print("  context miss:", *b)
+        self.assertLessEqual(len(bad), len(rows) // 20, bad)
+
+    def test_third_feminine_from_lexicon(self):
+        # the voice's paradigm rows give the 3fs reading, clitics included
+        self.assertEqual(self.target_ipa("هي كتبتلي رسالة", "كتبتلي"), "katabitli")
+        self.assertEqual(self.target_ipa("البنت فهمت الدرس", "فهمت"), "fihmit")
+        self.assertEqual(self.target_ipa("هي مفهمتش حاجة", "مفهمتش"), "mafhimitʃ")
+
+    def test_verb_subject_order_and_topic(self):
+        self.assertEqual(self.target_ipa("اتصلت البنت بيا الصبح", "اتصلت"), "ʔittɑsɑlit")
+        self.assertEqual(self.target_ipa("مامتي راحت السوق واشترت خضار", "واشترت"), "wiʃtarit")
+        self.assertEqual(self.target_ipa("شربت القهوة وكتبت الجواب", "وكتبت"), "wukatabt")   # القهوة is the object
+        self.assertEqual(self.target_ipa("قعدت أعيط طول الليل", "قعدت"), "ʔaʕadt")
+
+    def test_phrases_share_context(self):
+        self.assertEqual(self.target_ipa("يا سلمى، عملت إيه في الامتحان؟", "عملت"), "ʕamalti")
+        self.assertEqual(self.target_ipa("مامتي، لما رجعت من الشغل، نامت", "رجعت"), "riɡʕet")
+        self.assertEqual(self.target_ipa("يا مريم، نفسك في إيه؟", "نفسك"), "nafsik")
+
+    def test_malak(self):
+        self.assertEqual(self.target_ipa("إنت تعبان؟ مالك", "مالك"), "maːlak")
+        self.assertEqual(self.target_ipa("مالك يا نهى؟", "مالك"), "maːlik")
+
+    def test_lexicon_spread(self):
+        from arz_frontend.lexicon import spread
+        self.assertEqual(spread("Xaba.t[tilha"), "Xa.ba.t[tilha.")
+        self.assertEqual(spread("katabit"), "katabit")

@@ -28,7 +28,7 @@ from .gender import FEMALE_NAMES, MALE_NAMES, NAME_WORDS
 
 V = "aeiouɑ"
 _VOWEL_END = re.compile(r"[" + V + r"]ː?$")
-_ARTICLE = re.compile(r"^ʔ?i(l|([^" + V + r"ː])\2)(.*)$")
+_ARTICLE = re.compile(r"^ʔ?[ie](l|([^" + V + r"ː])\2)(.*)$")      # e: by an emphatic (ʔessobħ)
 _HARAKAT = re.compile("[ً-ْ]")
 
 PLACES = frozenset("""
@@ -37,10 +37,35 @@ PLACES = frozenset("""
 بورسعيد السويس الإسماعيلية طنطا المنصورة الزقازيق دمنهور بنها شبرا المعادي الزمالك
 مدينتي التجمع أكتوبر اكتوبر زايد حلوان المهندسين الدقي العجوزة الهرم فيصل
 """.split())
-# measure / quantity nouns that take -it before any content noun
+# measure / quantity / container nouns that take -it before any content noun
+# that is not an adjective (شوية ملح, علبة سجاير, كوباية شاي; not كمية كبيرة)
 PARTNERS = frozenset("""
-شوية شويه حتة حته كباية كبايه كوباية علبة علبه حبة حبه قطعة قطعه ازازة قزازة زجاجة
-كمية كميه باقة باقه
+شوية شويه حتة حته كباية كبايه كوباية كوبايه علبة علبه حبة حبه قطعة قطعه ازازة إزازة قزازة زجاجة
+كمية كميه باقة باقه ربطة ربطه حلة حله صينية صينيه كرتونة كرتونه شريحة شريحه ملعقة معلقة رشة
+قرصة لقمة شربة وجبة أكلة اكلة طبقة شنطة شنطه شوربة شوربه تذكرة فاتورة لعبة جرعة جرعه سلة سله
+قطعة كيلة نقطة نقطه كمشة حزمة حزمه ورقة ورقه فنجانة صحن طاسة زبدية بقية بقيه نسبة نسبه قيمة قيمه
+""".split())
+# heads that take -it before a number (سنة 2020, صفحة 5, دقيقة 90)
+NUMBER_HEADS = frozenset("""
+سنة سنه صفحة صفحه حلقة حلقه دقيقة دقيقه غرفة أوضة اوضة شقة شقه عمارة عماره محطة بوابة قاعة
+نسخة مرحلة سورة آية اية مادة فقرة خطوة جولة الحلقة دفعة دفعه طبعة نمرة نمره
+""".split())
+# fixed indefinite collocations: head -> partners (أوضة نوم, شنطة إيد, كلية طب)
+COLLOCATIONS = {
+    "أوضة": "نوم سفرة أطفال اطفال معيشة مكتب ضيوف عمليات", "اوضة": "نوم سفرة أطفال اطفال معيشة مكتب ضيوف",
+    "شنطة": "إيد ايد سفر ظهر مدرسة", "ساعة": "إيد ايد حيطة", "مدرسة": "لغات بنات ولاد",
+    "كلية": "طب هندسة تجارة حقوق آداب اداب علوم صيدلة إعلام اعلام", "شركة": "سياحة تأمين",
+    "عربية": "إسعاف اسعاف نقل مطافي بوليس", "قلة": "أدب ادب ذوق حيلة", "مية": "ورد معدنية",
+    "علبة": "كبريت", "بدلة": "رقص", "حفلة": "عيد", "عيد": "ميلاد", "كرة": "قدم سلة", "كورة": "قدم",
+    "صلاة": "الجمعة العيد الفجر الضهر العصر المغرب العشا", "دقيقة": "واحدة",
+}
+COLLOCATIONS = {k: frozenset(v.split()) for k, v in COLLOCATIONS.items()} | {"دقيقة": frozenset()}
+# kin and people with a possessive (عربية بابا, شقة أخويا, مدرسة ابني)
+KIN = frozenset("""
+بابا ماما مامي أبويا ابويا أمي امي أخويا اخويا أختي اختي ابني إبني بنتي جوزي مراتي جدي جدتي
+تيتة تيته جدو عمو عمي عمتي خالي خالتي خالو خالتو مامتي مامته مامتها مامتك ابنه ابنها ابنك بنته
+بنتها بنتك أخوه اخوه أخوها اخوها أخوك اخوك أخته اخته أختها اختها أختك اختك جوزها جوزك مراته
+مراتك أبوه ابوه أبوها ابوها أبوك ابوك أمه امه أمها امها أمك امك صاحبي صاحبتي صاحبه صاحبها صاحبك
 """.split())
 # words that never start a construct partner (function words, pronouns ...)
 FUNCTION = frozenset("""
@@ -84,8 +109,33 @@ def _definite(w):
     return re.match(r"^(?:و|ف)?(?:ب|ك|ل)?(?:ال|لل)", w) is not None
 
 
-def construct_state(units):
+def _is_adjective(n, lex=None):
+    """A word that is an adjective / participle (the ة-noun before it is not
+    in construct: عربية حمرا, كمية كبيرة, مرة واحدة)."""
+    from .gender import MASC_ADJ, _EVALUATIVE
+    from .lexicon import ADJF, ADJM, ADJP, NOUN, NPOSS
+    n0 = re.sub(r"^(?:و|ف)", "", n) if len(n) > 4 else n
+    if n0 in _EVALUATIVE or n0 in MASC_ADJ or n0 in ORDINAL_ADJ:
+        return True
+    if lex is not None and (lex.tag(n0) & (ADJF | ADJM | ADJP) or n0 in lex.adjectives):
+        return True
+    # فعلانة / مفعولة shapes (and plural -ين); not the nisba -ية (مية, عربية
+    # are nouns as often), which the lexicon decides
+    if re.match(r"^(?:[^\s]{2,}ان[ةه]|م[^\s]{2,}[ةه]|[^\s]{2,}ين)$", n0) and not (
+            lex is not None and lex.tag(n0) & (NOUN | NPOSS)):
+        return True
+    return False
+
+
+ORDINAL_ADJ = frozenset("""
+تانية تانيه تالتة رابعة خامسة أولى اولى أخيرة اخيرة واحدة واحده تانيين حمرا خضرا زرقا صفرا سودا
+بيضا سادة ساده ساقعة سخنة مشوية مقلية محشية مسلوقة طازة طازه
+""".split())
+
+
+def construct_state(units, lex=None):
     """Rule 2 on one clause, in place."""
+    from .lexicon import NPOSS, NOUN
     for i in range(len(units) - 1):
         u, nxt = units[i], units[i + 1]
         if u.fixed or not u.ipa or not nxt.ipa:
@@ -103,14 +153,21 @@ def construct_state(units):
                 (prev, w) in IDIOMS:
             continue                    # أهم حاجة الناس, كل حاجة, على فكرة الموضوع
         n = _bare(nxt.text)
+        w0 = w[1:] if w[:1] in "وف" and len(w) > 4 else w
         if nxt.fixed:
-            ok = not nxt.numeric and (w in PARTNERS or nxt.prefix == "ال")
+            ok = (not nxt.numeric and (w0 in PARTNERS or nxt.prefix == "ال")) or \
+                (nxt.numeric and not nxt.prefix and w0 in NUMBER_HEADS)
         elif n.startswith("ال") and n not in DEF_ADVERBS:
             ok = True                   # not بال/وال/لل: a prepositional phrase is no partner
         elif n in PLACES or ((n in FEMALE_NAMES or n in MALE_NAMES) and n not in NAME_WORDS):
             ok = True
-        elif w in PARTNERS:
-            ok = n not in FUNCTION and len(n) >= 2 and not n.startswith(("و", "ف"))
+        elif n in COLLOCATIONS.get(w0, ()) or n in KIN:
+            ok = True
+        elif lex is not None and lex.tag(n) & NPOSS and not _is_adjective(n, lex):
+            ok = True                   # صورة بنتي, شقة صاحبي
+        elif w0 in PARTNERS:
+            ok = n not in FUNCTION and len(n) >= 2 and not n.startswith(("و", "ف")) \
+                and not _is_adjective(n, lex)
         else:
             ok = False
         if ok:

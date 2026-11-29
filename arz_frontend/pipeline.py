@@ -290,7 +290,7 @@ class EgyptianG2P:
                          for w in u.ipa]
             units = [u for u in units if u.ipa]
             if self.construct:
-                sandhi.construct_state(units)
+                sandhi.construct_state(units, self.lex)
             if self.elision != "off":
                 sandhi.elide_article(units, self.elision)
             if self.epenthesis:

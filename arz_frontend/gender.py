@@ -217,7 +217,8 @@ _T_NOUN_BASE = frozenset("""
 جت كنت الوقت عفريت كبريت توقيت صوت موت كويت الكويت بيروت تابوت ياقوت قوت سكوت
 """.split()) - {"كنت"}
 
-_K_STEM = (_K_STEM_LEX | _K_STEM_BASE) - {"يقلللك"}
+_K_NOT_STEM = frozenset("يقلللك أهلك اهلك".split())     # أهلك your family, not أهلك destroyed
+_K_STEM = (_K_STEM_LEX | _K_STEM_BASE) - _K_NOT_STEM
 _T_NOUN = _T_NOUN_LEX | _T_NOUN_BASE
 _T_VERB = _T_VERB_LEX
 
@@ -226,7 +227,7 @@ def use_word_sets(k_stem=None, t_noun=None, t_verb=None):
     """Replace the lexicon-derived word sets (from the live tree's words.tsv)."""
     global _K_STEM, _T_NOUN, _T_VERB
     if k_stem is not None:
-        _K_STEM = (frozenset(k_stem) | _K_STEM_BASE) - {"يقلللك"}
+        _K_STEM = (frozenset(k_stem) | _K_STEM_BASE) - _K_NOT_STEM
     if t_noun is not None:
         _T_NOUN = frozenset(t_noun) | _T_NOUN_BASE
     if t_verb is not None:
@@ -251,9 +252,13 @@ def is_k_suffix(word: str) -> bool:
         return True
     if _DEFINITE.match(w) and not w.startswith(("لك", "للك")):
         return False
-    for cand in (w, _strip_clitic(w), re.sub(r"^(?:و|ف)?(?:ب|ل|ك)", "", w)):
-        if cand in _K_STEM:
-            return False
+    if w in _K_STEM or _strip_clitic(w) in _K_STEM:
+        return False
+    # بالبنك / لشباك: a proclitic on a stem-ك noun (not on a verb root: ولادك is
+    # wi-laːd-ak, not و + ل + ادك)
+    cand = re.sub(r"^(?:و|ف)?(?:ب|ل|ك)", "", w)
+    if len(cand) >= 3 and cand != w and cand in (_K_NOUNS | _K_STEM_LEX):
+        return False
     return len(w) >= 3
 
 
@@ -364,6 +369,9 @@ _ADDR_ADJ_BEFORE = frozenset("""
 """.split())
 
 
+_PAUSE = "\u2016"
+
+
 def _bare(w):
     return _HARAKAT.sub("", w)
 
@@ -401,6 +409,45 @@ def _is_masc_adj(w, lex=None):
                                      or _lex_tag(lex, w) & ADJM))
 
 
+_EVALUATIVE = frozenset("""
+كويس كويسة كويسه حلو حلوة حلوه جميل جميلة جميله كبير كبيرة كبيره صغير صغيرة صغيره مهم مهمة
+جديد جديدة قديم قديمة عادي عادية طبيعي طبيعية واضح واضحة صعب صعبة سهل سهلة غالي غالية رخيص
+رخيصة كتير كتيرة قليل قليلة بعيد بعيدة قريب قريبة طويل طويلة قصير قصيرة ممكن ممكنة لازم
+""".split())
+_STATE_RE = re.compile(r"^(?:[^\s]{2,}ان|[^\s]ا[^\s]{2}|م[^\s]{2,})[ةه]?$")
+
+
+def _is_state(w, lex, g, loose=False):
+    """An adjective / participle that says how a person is (تعبانة, عاملة,
+    مبسوطة, فاكرة), not an evaluative one (كويسة, كبيرة, مهمة); a م-word
+    only when the paradigm lexicon has it as an adjective (not مشكلة).
+    ``loose``: after شكلك / لو / مش ..., any feminine adjective."""
+    w0 = re.sub(r"^(?:و|ف)", "", w) if len(w) > 4 else w
+    if g == "m":
+        return w0 in MASC_ADJ and w0 not in _EVALUATIVE
+    from .lexicon import ADJF
+    tagged = bool(_lex_tag(lex, w0) & ADJF)
+    if loose:
+        return tagged or not w0.startswith("م") or w0 in _FEM_STATES
+    if w0 in _EVALUATIVE or w in _EVALUATIVE:
+        return False
+    if w0.startswith("م"):
+        return tagged or w0 in _FEM_STATES
+    return bool(_STATE_RE.match(w0)) and (tagged or bool(FEM_ADJ_RE.match(w0)))
+
+
+_FEM_STATES = frozenset("""
+مبسوطة مبسوطه متأكدة متاكدة محتاجة مستعدة مشغولة مرتاحة مرهقة مضايقة متضايقة مخنوقة مستنية
+مسافرة متجوزة مصدقة مصممة متعودة مستغربة متخيلة منتظرة مهتمة متوترة مكسوفة مقتنعة
+""".split())
+# participles that take a verb (عارفة أقول, عايزة أروح): before a 1s verb the
+# participle is the speaker's
+_COMPLEMENT_TAKERS = frozenset("""
+عارف عايز عاوز محتاج قادر ناوي مستعد خايف فاكر حاسس حاسة مضطر متعود بحاول مستني
+""".replace("حاسة", "").split())
+_ADDR_STRONG = frozenset("شكلك باينك بانك لو حضرتك بقيتي كنتي مانتي إنتي انتي".split())
+
+
 def _is_2fs_form(w, lex=None):
     """An explicitly 2fs word (a verb of the 2fs, a ـكي pronoun)."""
     from .lexicon import P2FS, K2FS
@@ -414,18 +461,35 @@ def _is_2fs_form(w, lex=None):
     return False
 
 
-def addressee_cues(words, lex=None):
-    """(feminine score, masculine score) for one text (bare words)."""
+def addressee_cues(words, lex=None, qmarks=None):
+    """(feminine score, masculine score) for one text (bare words, a pause
+    is ``_PAUSE``; ``qmarks``: {index of a pause: True when it is a ؟})."""
+    qmarks = qmarks or {}
     fem = masc = 0
     n = len(words)
+    # is word i in a question clause (a question word in it, or a ؟ after it)
+    questions, k = [False] * n, 0
+    while k < n:
+        e = k
+        while e < n and words[e] != _PAUSE:
+            e += 1
+        q = any(x in _QUESTION for x in words[k:e]) or qmarks.get(e, False)
+        for m in range(k, e):
+            questions[m] = q
+        k = e + 1
     for i, w in enumerate(words):
-        prev = words[i - 1] if i else ""
-        nxt = words[i + 1] if i + 1 < n else ""
-        nxt2 = words[i + 2] if i + 2 < n else ""
+        if w == _PAUSE:
+            continue
+        prev = words[i - 1] if i and words[i - 1] != _PAUSE else ""
+        nxt = words[i + 1] if i + 1 < n and words[i + 1] != _PAUSE else ""
+        nxt2 = words[i + 2] if i + 2 < n and nxt and words[i + 2] != _PAUSE else ""
         if w in FEM_PRON:
             fem += 2
         elif w in SECOND_PRON and nxt:
-            if _is_fem_adj(nxt, lex) or \
+            if nxt.startswith("ال") and re.search("[ةه]$", nxt) and len(nxt) > 4 and \
+                    _is_fem_adj(nxt[2:], lex):
+                fem += 2                    # إنت الوحيدة اللي ...
+            elif _is_fem_adj(nxt, lex) or \
                     nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_fem_adj(nxt2, lex):
                 fem += 2
             elif _is_masc_adj(nxt, lex) or \
@@ -434,12 +498,34 @@ def addressee_cues(words, lex=None):
         if _is_2fs_form(w, lex):
             fem += 1
         elif prev in _ADDR_ADJ_BEFORE and prev not in SECOND_PRON and prev not in FEM_PRON \
-                or not prev and nxt in _QUESTION:
-            # عاملة إيه؟ / شكلك تعبانة / لو تعبانة: the addressee's adjective
-            if _is_fem_adj(w, lex) and w not in FEMALE_NAMES:
-                fem += 1
-            elif _is_masc_adj(w, lex):
-                masc += 1
+                or not prev and nxt not in THIRD_F and nxt not in FIRST_PERSON and nxt not in THIRD_M:
+            # عاملة إيه؟ / شكلك تعبانة / لو تعبانة: the addressee's adjective;
+            # opening a clause only a state of a person (not كبيرة / مهمة ...).
+            # A subjectless participle is the speaker's as often as the
+            # addressee's (مش عارفة أقولك إيه): full weight in a question, after
+            # شكلك / لو / حضرتك ..., before a 2nd-person verb; none before a 1s
+            # verb; half otherwise.
+            opening = not prev
+            g = None
+            if _is_fem_adj(w, lex) and w not in FEMALE_NAMES and _is_state(w, lex, "f", loose=not opening):
+                g = "f"
+            elif _is_masc_adj(w, lex) and (not opening or _is_state(w, lex, "m")):
+                g = "m"
+            if g:
+                after = [verb_person(x, lex) for x in words[i + 1:i + 3] if x != _PAUSE]
+                prev2 = words[i - 2] if i > 1 and prev else ""
+                w0 = re.sub(r"^(?:و|ف|مش)", "", w)
+                if "1s" in after[:1] and w0[:-1] in _COMPLEMENT_TAKERS:
+                    wt = 0                  # مش عارفة أقولك إيه: the speaker
+                elif questions[i] or prev in _ADDR_STRONG or prev2 in _ADDR_STRONG or \
+                        any(a in ("2fs", "23") for a in after):
+                    wt = 1
+                else:
+                    wt = 0.5
+                if g == "f":
+                    fem += wt
+                else:
+                    masc += wt
         t = _voc_target(words, i)
         if t:
             tb = re.sub(r"^ال", "", t)
@@ -461,8 +547,11 @@ def detect_addressee(text: str, lex=None):
     masculine one, 'm' when it has a masculine cue, else None."""
     raw_fem = len(_KASRA_SUFFIX.findall(text))
     raw_masc = len(_FATHA_SUFFIX.findall(text))
-    words = [_bare(w) for w in re.findall("[ء-يً-ْ]+", text)]
-    fem, masc = addressee_cues(words, lex)
+    toks = re.findall("[ء-يً-ْ]+|[،,.؟?!:;؛…]+", text)
+    words = [_PAUSE if re.match("[،,.؟?!:;؛…]", w) else _bare(w) for w in toks]
+    qmarks = {i: True for i, w in enumerate(toks) if "؟" in w or "?" in w}
+    qmarks[len(toks)] = False
+    fem, masc = addressee_cues(words, lex, qmarks)
     # a name opening or closing the text before / after a comma is a vocative
     bt = _bare(text)
     for m in (_START_VOC.match(bt), _END_VOC.search(bt)):
@@ -473,9 +562,9 @@ def detect_addressee(text: str, lex=None):
                 masc += 2
     fem += 2 * raw_fem
     masc += 2 * raw_masc
-    if fem and fem >= masc:
+    if fem >= 1 and fem >= masc:
         return "f"
-    if masc:
+    if masc >= 1:
         return "m"
     return None
 

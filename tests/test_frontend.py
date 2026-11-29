@@ -438,7 +438,7 @@ class TestNumbers(PinCase):
             ("10 دقايق", "ʕˈaʃar daʔˈaːjiʔ"),
             ("3 آلاف جنيه", "tˈalat talˈaːf ɡinˈeːh"),
             ("3 مقابل 1", "talˈaːta muqˈaːbil wˈaːħid"),
-            ("الساعة 3 الصبح", "ʔissˈaːʕa talˈaːta ʔessˈobħ"),
+            ("الساعة 3 الصبح", "ʔissˈaːʕa talˈaːta ssˈobħ"),
         ])
 
     def test_times(self):
@@ -631,6 +631,10 @@ class TestSandhi(PinCase):
             ("ده اللي", "dˈa llˈi"),
         ])
 
+    def test_elision_before_emphatic_sun_letter(self):
+        # the article is ʔe- before ص ض ط ظ (v4): elided after a vowel all the same
+        self.check([("في الصبح", "fˈi ssˈobħ"), ("على الضهر", "ʕˈala ddˈɑhr"), ("ده الصح", "dˈa ssˈɑħħ")])
+
     def test_no_elision_after_consonant_or_pause(self):
         self.check([
             ("حال الدنيا", "ħˈaːl ʔiddˈunja"),
@@ -651,6 +655,20 @@ class TestSandhi(PinCase):
             ("جامعة القاهرة", "ɡˈamʕit ʔilqaːhˈira"),
             ("مدينة نصر", "madˈiːnit nˈɑsr"),
             ("كوباية الشاي", "kubbˈaːjit ʔiʃʃˈaːj"),
+            # round 2: kin / possessed partners, collocations, numbers, containers
+            ("عربية بابا", "ʕarabˈijjit bˈaːba"),
+            ("شقة أخويا", "ʃˈaʔʔit ʔaxˈuːja"),
+            ("أوضة نوم", "ʔˈoːdit nˈoːm"),
+            ("علبة مناديل", "ʕˈolbit manadˈiːl"),
+            ("صفحة 5", "sˈɑfħit xˈamsa"),
+        ])
+
+    def test_construct_not_before_adjective(self):
+        self.check([
+            ("كمية كبيرة", "kammˈijja kibˈiːra"),
+            ("عربية حمرا", "ʕarabˈijja ħˈamra"),
+            ("مرة واحدة", "mˈarrɑ wˈaħda"),
+            ("شوية كتير", "ʃwˈajja kitˈiːr"),
         ])
 
     def test_construct_state_negative(self):

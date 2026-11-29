@@ -114,13 +114,15 @@ def _cache_dir():
     return os.path.join(base, "arz_frontend")
 
 
+# bump when _tags changes: the cached dump is keyed on it too
+_TAGS_VERSION = "tags-3"
 # person / agreement tags of a spelling (a bitmask, true in EVERY reading)
-P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512
+P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL, NPOSS, NOUN = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048
 
 
 def _tags(feat):
-    """Feature string -> tag bitmask. 1s and 3ms are kept for the bare forms
-    only (the topic cues); plurals are left to the shape rules (-u, -na)."""
+    """Feature string -> tag bitmask. 3ms and 2ms/3fs are kept for the bare
+    forms only (the topic cues)."""
     f = Feature(feat)
     m = 0
     bare = not f.clitics
@@ -130,12 +132,16 @@ def _tags(feat):
             m |= P3MS
     elif f.tense in ("impf", "imp"):
         m |= {"2fs": P2FS, "fs": P2FS}.get(f.person, 0)
+        if f.person == "1s":
+            m |= P1S
         if bare:
-            m |= {"1s": P1S, "3ms": P3MS, "2ms/3fs": P23}.get(f.person, 0)
+            m |= {"3ms": P3MS, "2ms/3fs": P23}.get(f.person, 0)
             if f.person in ("1p", "2p", "3p") and f.tense == "impf":
                 m |= PPL
     elif f.tense in ("adj", "ap", "pp"):
         m |= {"f": ADJF, "m": ADJM, "p": ADJP}.get(f.person, 0)
+    elif f.tense == "noun":
+        m |= NPOSS if any(c.startswith("poss.") for c in f.clitics) else NOUN
     if any(c.endswith(".2fs") for c in f.clitics):
         m |= K2FS
     return m
@@ -172,7 +178,7 @@ class Lexicon:
 
     # ── paradigms.py --dump, cached ─────────────────────────────────────────
     def _dump_key(self):
-        h = hashlib.sha256()
+        h = hashlib.sha256(_TAGS_VERSION.encode())
         for rel in _GEN_INPUTS:
             p = os.path.join(self.tools, rel)
             try:
@@ -257,6 +263,13 @@ class Lexicon:
                 for s in sorted(tags):
                     fout.write(f"{s}\t{tags[s]}\n")
             os.replace(tmp, path)
+            # keep the six newest dumps (the tree moves; old keys never come back)
+            d = os.path.dirname(path)
+            olds = sorted((os.path.join(d, n) for n in os.listdir(d)
+                           if n.startswith("tags-") and n.endswith(".tsv.gz")),
+                          key=os.path.getmtime, reverse=True)
+            for p in olds[6:]:
+                os.remove(p)
         except (OSError, subprocess.SubprocessError):
             pass
         finally:
@@ -348,7 +361,7 @@ def for_root(espeak_root):
 
 
 # ── words.tsv: the hand rows the gender pass must not touch ─────────────────
-_PERSON_GLOSS = re.compile(r"\b(I|you|your\w*|she|he|it|we|they|so|and|prefixed|gold-backing|please|"
+_PERSON_GLOSS = re.compile(r"\b(I|you|your\w*|she|he|it|we|they|so|and|prefixed|gold-backing|please|pronoun|"
                            r"thank|bless|congrat|stem vowel|fa-|one word|by yourself)\b|^لو", re.I)
 _DEF_KEY = re.compile(r"^(ال|وال|بال|لل|فال|كال)")
 _VERB_GLOSS = re.compile(r"^(I|you|she|so I|and I|I/)|stem vowel", re.I)

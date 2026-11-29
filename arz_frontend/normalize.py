@@ -96,6 +96,7 @@ class Unit:
     raw: str = ""                          # what espeak is given, then its output
     future: bool = False                   # the MSA future سـ: espeak reads the host
     li_host: str = ""                      # verb + لي read as host + -li (تقولي tiʔulli)
+    noun_of: str = ""                      # read as the noun: espeak of ال + word, less ال
     unstressed: set = field(default_factory=set)   # word indices left unstressed
 
 
@@ -206,6 +207,7 @@ _NO_CONSTRUCT = {
     "ديسمبر", "الصبح", "بالليل", "الضهر", "العصر", "المغرب", "صباحا", "صباحاً",
     "مساء", "مساءً", "نص", "ونص", "وربع", "وتلت", "ربع", "تلت", "ناقص", "زائد",
     "ميلادي", "هجري", "ودقيقة", "وثانية", "درجة", "درجه",
+    "الفجر", "العشا", "العشاء", "الظهر", "المسا", "المساء", "بالنهار", "الصبحية", "ونص", "إلا", "الا",
 }
 _HOUR_WORD = re.compile(r"(?:^|\s)(?:ال|و|ف|ب|لل|وال|بال)?(?:ساعة|ساعه)\s*$")
 _DIGIT_CUES = (

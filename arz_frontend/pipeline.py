@@ -51,6 +51,8 @@ __all__ = [
 _SUFFIX_HARAKA = re.compile("(?<=[كت])[َُِْ]$")
 _ARTICLE_HAMZA = re.compile("^(?:و|ف|ب|ك)?(?:ال|لل)[أإآ]")
 _ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ])")
+# after these a perfect-looking word is a noun (فيه قطع, من غير شغل)
+_NOUN_BEFORE = frozenset("فيه فى في من على علي عن بعد قبل بدون غير زي مفيش مافيش ولا أي اي".split())
 # a pronoun clitic ending the word: the stem's long vowel loses the stress
 _CLITIC_END = re.compile("(?:ها|هم|كم|نا|ني|لي|له|لها|لك|لكم|لهم|لنا|تك|تي|ته)$")
 _FINAL_YA = re.compile("ي[\u064B-\u0652]*$")
@@ -229,6 +231,16 @@ class EgyptianG2P:
             for k, (w, raw, ipa, c) in enumerate(seq):
                 if ipa and gender.dative_li_host(w, lex) and re.search(r"[uiaɑ]ːli$", ipa):
                     units[k].li_host = w[:-1]
+        # a perfect-looking word after فيه / a preposition is the noun (فيه قطع
+        # في السلك ʔatʕ): its reading is the voice's for ال + the word, less
+        # the article
+        if lex is not None:
+            for k, (w, raw, ipa, c) in enumerate(seq):
+                if not ipa or k == 0 or seq[k - 1][3] != c or seq[k - 1][0] not in _NOUN_BEFORE:
+                    continue
+                kind = lex.default_kind(w) if lex.is_ambiguous(w) or w in lex.shadda_only else None
+                if kind and kind[0] == "perf" and kind[1] == "3ms" and len(w) >= 3:
+                    units[k].noun_of = "ال" + w
         targets = gender.plan(seq, addressee, lex)
         jobs = []
         for u, t, (w, raw, ipa, _) in zip(units, targets, seq):
@@ -333,6 +345,18 @@ class EgyptianG2P:
                     j["mn"], j["host"] = mn, host
                     j["k_done"] = k_f and lex.alternative(spelling, t.person, base=base) != mn
                     break
+
+    def _nouns_of(self, groups):
+        """Units marked noun_of: the voice's reading of ال + the word, without
+        the article (ʔilʔatʕ -> ʔatʕ, ʔiddars -> dars)."""
+        us = [u for g in groups for a in g for cl in a.clauses for u in cl if getattr(u, "noun_of", None)]
+        if not us:
+            return
+        for u, r in zip(us, self._raw([u.noun_of for u in us])):
+            h = prepare_word(r.split()[0]) if r and r.split() else ""
+            m = re.match(r"^ʔ?[ie](?:l(?=ʔ|[^aeiouɑ])|([^aeiouɑː])(?=\1))", h)
+            if m and len(h) > m.end() + 1:
+                u.ipa = [h[m.end():]]       # ʔilʔatʕ -> ʔatʕ, ʔiʃʃuɣl -> ʃuɣl
 
     def _dative_li(self, groups):
         """Units marked li_host: espeak's reading of the host + li."""
@@ -459,6 +483,7 @@ class EgyptianG2P:
                 addr = gender.detect_addressee(full, self.lex) or "m"
             jobs += self._context(g, addr)
         self._dative_li(analyses)
+        self._nouns_of(analyses)
         self._resolve(jobs)
         self._apply_jobs(jobs)
         return [[(a.display, self._finish(a, t)) for a, t in zip(g, phrases)]

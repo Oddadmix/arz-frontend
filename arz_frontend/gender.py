@@ -1120,6 +1120,10 @@ def plan(seq, addressee, lex=None):
     return out
 
 
+_POLITE = frozenset("سمحت سمحتي سمحتوا فضلك فضلكم فضلكو".split())
+# intransitive lemmas: before a definite noun they are a perfect with
+# its subject (مر الوقت), not an order
+_INTRANS_LEMMAS = frozenset("مر فات عدى خلص وقع نزل طلع رجع قام نام مات جه جا".split())
 # impersonal / intransitive perfects that open a clause with their subject
 # after them: never an order (تم الدفع tamm, حصل خير, فات الوقت)
 _IMPERSONAL = frozenset("تم وتم فتم حصل جه جا فات عدى بقى كان صار مر ومر".split())
@@ -1145,7 +1149,7 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
     a bare-alif imperative after لازم / عايز / أنا ... is the 1s imperfect
     (لازم اكتب ʔaktib)."""
     n = len(words)
-    k_words = any(w.endswith(("ك", "كي")) and is_k_suffix(w) for w in words)
+    k_words = any(w.endswith(("ك", "كي")) and is_k_suffix(w) or w in _POLITE for w in words)
     for i in range(n):
         w = words[i]
         if seq[i][2] is None or not (lex.is_ambiguous(w) or w in lex.shadda_only) or out[i].person:
@@ -1170,7 +1174,10 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
         opening = not prev or prev in _IMP_OPENERS
         if not opening or pron_person(nxt) or nxt in _REL or w in _IMPERSONAL:
             continue
-        if addressed or k_words or nxt in _IMP_AFTER or (i + 2 < n and words[i + 2] in _IMP_AFTER):
+        # an order needs an addressee in the sentence (يا, إنت, a ـك); بسرعة /
+        # لو سمحت alone do not make one (مر الوقت بسرعة is marr)
+        if (addressed or k_words) and not (nxt.startswith("ال") and lex.default_kind(w) and
+                                           w in _INTRANS_LEMMAS):
             out[i].form = "imp"
 
 
@@ -1254,6 +1261,15 @@ def word_senses(seq, lex=None):
             out[i] = re.sub("bard$", "birid", ipa)
         elif w in ("حاجة", "حاجه") and prev == "يا":
             out[i] = re.sub("ħaːɡa$", "ħaɡɡa", ipa)
+        elif re.match("^[\u0621-\u064A]ا[\u0621-\u064A]{2}ه$", w) and re.search("[aɑ]$", ipa):
+            # إنت اللي كاتبه؟ a participle + ه after a masculine subject is
+            # + -u "it" (katbu), not the feminine participle katba
+            k = i - 1
+            while k >= 0 and seq[k][3] == c and words[k] in _REL | {"مش", "كنت", "لسه"}:
+                k -= 1
+            if k >= 0 and seq[k][3] == c and (words[k] in SECOND_PRON or words[k] in THIRD_M
+                                               or _is_masc_subject(words[k])):
+                out[i] = re.sub("[aɑ]$", "u", ipa)
     return out
 
 

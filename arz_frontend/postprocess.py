@@ -119,6 +119,9 @@ def _is_cons(ch: str) -> bool:
     return ch not in _VSET and ch not in _MARKS
 
 
+_DATIVE_AFTER = re.compile(r"^l(?:na|hum|ha|kum|ak|ik)$")
+
+
 def shorten_vcc(w: str) -> str:
     """Step 8: a long vowel before two consonants shortens (بتاعهم bitaʕhum,
     مكانها makanha, مادة madda, ساعتين saʕteːn) -- not the mid eː / oː, which
@@ -140,9 +143,9 @@ def shorten_vcc(w: str) -> str:
                     out.append(ch + "ː" + cons[0])
                     i = n
                     continue
-                if ch in "eo" and cons[0] != cons[1]:
-                    out.append(ch + "ː")          # كيسها keːsha, زوقها zoːʔha: eː/oː stay
-                    i += 2
+                if ch in "eo" and cons[0] != cons[1] or _DATIVE_AFTER.match(rest):
+                    out.append(ch + "ː")          # كيسها keːsha, زوقها zoːʔha: eː/oː stay;
+                    i += 2                        # قالولنا ʔaluːlna: the stressed Vː + dative
                     continue
                 out.append(ch)
                 i += 2

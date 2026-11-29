@@ -29,7 +29,7 @@ from . import gender, lexicon, sandhi
 from .clean import clean_phonemes
 from .normalize import analyse, latin_mode, normalize_text
 from .phonemize import phonemize_words, resolve_espeak, verify_arz_voice
-from .postprocess import cairene_stress, finish_word, prepare_word, strip_markup
+from .postprocess import cairene_stress, finish_word, prepare_word, shorten_unstressed, strip_markup
 from .vocab import (EXTRA_SYMBOLS, KNOWN_VOCAB, TTS_CHARS, TTS_TOKENS,
                     validate_tts_tokens, validate_vocab)
 
@@ -51,6 +51,8 @@ __all__ = [
 _SUFFIX_HARAKA = re.compile("(?<=[كت])[َُِْ]$")
 _ARTICLE_HAMZA = re.compile("^(?:و|ف|ب|ك)?(?:ال|لل)[أإآ]")
 _ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ])")
+# a pronoun clitic ending the word: the stem's long vowel loses the stress
+_CLITIC_END = re.compile("(?:ها|هم|كم|نا|ني|لي|له|لها|لك|لكم|لهم|لنا|تك|تي|ته)$")
 _FINAL_YA = re.compile("ي[\u064B-\u0652]*$")
 # what the arz voice emits for Arabic letters (0 other symbols in 61k corpus
 # phrases); anything else is a fallback reading
@@ -232,10 +234,22 @@ class EgyptianG2P:
                    or raw.endswith("كِ")) and gender.is_k_suffix(w)
             if t.form and lex is not None and not t.person:
                 persons = ("fs",) if addressee == "f" else ("ms",)
-                tense = "imp" if t.form == "imp" else "impf"
-                mn = lex.alternative_form(w, tense, persons if t.form == "imp" else ("1s",))
+                if t.form == "perf":
+                    rows = lex.form_rows(w)
+                    mn = next((r for r, fl in rows if any(f.tense == "perf" and f.person == "3ms"
+                                                          and not f.clitics for f in fl)), None)
+                    tense = None
+                else:
+                    tense = "imp" if t.form == "imp" else "impf"
+                    mn = lex.alternative_form(w, tense, persons if t.form == "imp" else ("1s",))
+                    if mn is None and t.form == "imp" and w in lex.shadda_only:
+                        mn = next((r for r, fl in lex.form_rows(w)
+                                   if any(f.tense == "imp" and f.person in persons for f in fl)), None)
                 if mn is None and t.form == "imp" and addressee == "f":
                     mn = lex.alternative_form(w, tense, ("ms",))
+                    if mn is None and w in lex.shadda_only:
+                        mn = next((r for r, fl in lex.form_rows(w)
+                                   if any(f.tense == "imp" and f.person == "ms" for f in fl)), None)
                 if mn:
                     jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": mn, "host": None,
                                  "addr": addressee, "form": True,
@@ -283,7 +297,8 @@ class EgyptianG2P:
         for j in jobs:
             # a homograph job: only when the voice's default reading is the
             # lexicon's first row (not a reading of another spelling)
-            if j.get("form") and not (j.get("first") and close(plain(said.get(j["first"], "")), j["u"].ipa[0])):
+            if j.get("form") and j["w"] not in lex.shadda_only and \
+                    not (j.get("first") and close(plain(said.get(j["first"], "")), j["u"].ipa[0])):
                 j["mn"] = None
         for j in jobs:
             if not j.get("cands"):
@@ -390,7 +405,10 @@ class EgyptianG2P:
                     elif i in u.unstressed:
                         out.append(w)
                     else:
-                        out.append(w if "ˈ" in w else cairene_stress(w))
+                        st = w if "ˈ" in w else cairene_stress(w)
+                        if not u.hand and _CLITIC_END.search(gender._bare(u.text)):
+                            st = shorten_unstressed(st)     # شافتها, قابلتهم: the stem's Vː
+                        out.append(st)
         ph = " ".join(out)
         if self.strict:
             validate_tts_tokens(ph, raw_text)

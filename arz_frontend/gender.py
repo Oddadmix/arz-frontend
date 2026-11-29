@@ -1100,7 +1100,7 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
     k_words = any(w.endswith(("ك", "كي")) and is_k_suffix(w) for w in words)
     for i in range(n):
         w = words[i]
-        if seq[i][2] is None or not lex.is_ambiguous(w) or out[i].person:
+        if seq[i][2] is None or not (lex.is_ambiguous(w) or w in lex.shadda_only) or out[i].person:
             continue
         kind = lex.default_kind(w)
         if kind is None:
@@ -1110,6 +1110,14 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
         if kind[0] == "imp":
             if prev in _ONE_S_BEFORE or prev in FIRST_PERSON:
                 out[i].form = "1s"
+            continue
+        # a lemma the voice reads as a noun (فكر fikr, صور suwar, درس dars):
+        # the verb after a masculine subject (هو فكر, أحمد صور الفيديو)
+        if w in lex.shadda_only:
+            if pron_person(prev) == "3ms":
+                out[i].form = "perf"            # هو فكر fakkar (espeak: the noun fikr)
+            elif (not prev or prev in _IMP_OPENERS) and addressed and nxt and not pron_person(nxt):
+                out[i].form = "imp"             # فكر كويس يا ابني
             continue
         opening = not prev or prev in _IMP_OPENERS
         if not opening or pron_person(nxt) or nxt in _REL:

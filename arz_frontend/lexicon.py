@@ -118,18 +118,27 @@ def _cache_dir():
 
 
 # bump when _tags changes: the cached dump is keyed on it too
-_TAGS_VERSION = "tags-7"
+_TAGS_VERSION = "tags-8"
 # run in the tree's tools-arz: every candidate of every generated spelling
 _ALL_CANDIDATES = """
 import sys
 sys.path.insert(0, sys.argv[1])
 import paradigms
 _, info, _ = paradigms.generate()
+import re
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     for s, cs in info.items():
         feats = [c[2] + ":" + c[1] for c in cs if not c[1].startswith("wa+")]
         if feats:
             f.write(s + "\\t" + "|".join(feats) + "\\n")
+    # spellings the generator writes only with a shadda (شدّ, فكّر, صوّر):
+    # their readings, under the bare spelling the front end looks up
+    for s, cs in info.items():
+        b = re.sub("[\\u064B-\\u0652]", "", s)
+        if b != s and b not in info:
+            for c in cs:
+                if not c[1].startswith("wa+"):
+                    f.write("\\x01" + b + "\\t" + c[0].split()[0] + "\\t" + c[2] + ":" + c[1] + "\\n")
 """
 # person / agreement tags of a spelling (a bitmask, true in EVERY reading)
 P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL, NPOSS, NOUN, IMPMS = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096
@@ -171,6 +180,7 @@ class Lexicon:
         self.tools = tools_dir
         self.readings = {}          # spelling -> "mnemonic\tfeat,feat\n..." (see rows())
         self.ambiguous = frozenset()
+        self.shadda_only = set()        # bare keys whose readings are all shadda spellings
         self.tags = {}              # spelling -> bitmask true in all its readings
         self.adjectives = frozenset()   # masculine adjective / participle lemmas
         self.verbs = frozenset()        # verb lemmas (3ms perfect spellings, verbs.tsv)
@@ -243,10 +253,14 @@ class Lexicon:
                 return
             path = olds[0]
             self.source = "stale-cache"
-        tags, adjs = {}, []
+        tags, adjs, shadda_rows = {}, [], {}
         try:
             with gzip.open(path, "rt", encoding="utf-8") as f:
                 for line in f:
+                    if line.startswith("\x01"):
+                        sp, r, feat = line[1:].rstrip("\n").split("\t")
+                        shadda_rows.setdefault(sp, []).append(r + "\t" + feat)
+                        continue
                     s, _, m = line.rstrip("\n").partition("\t")
                     if s == "\x00adj":
                         adjs = m.split()
@@ -256,6 +270,12 @@ class Lexicon:
             return
         self.tags = tags
         self.adjectives = frozenset(adjs)
+        # the shadda-only lemma spellings: readings of the bare key (فكر fakkar)
+        for sp, rows in shadda_rows.items():
+            if sp not in self.readings and len({r.split("\t")[0] for r in rows}) >= 1:
+                self.readings[sp] = "\n".join(dict.fromkeys(rows))
+                self.shadda_only.add(sp)
+        # (not marked ambiguous: the cue rules treat them as before)
 
     def _make_dump(self, path):
         """Run the tree's generator once; keep the tags that matter (3fs, 2fs,
@@ -265,7 +285,7 @@ class Lexicon:
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         raw = tmp + ".raw"
         try:
-            tags, adjs = {}, set()
+            tags, adjs, shadda = {}, set(), []
             try:
                 # every candidate of every spelling (generate()'s info), so that
                 # a spelling the generator makes for two genders (خليني: imp.ms
@@ -274,6 +294,9 @@ class Lexicon:
                                cwd=os.path.dirname(self.tools), capture_output=True, timeout=300, check=True)
                 with open(raw, encoding="utf-8") as fin:
                     for line in fin:
+                        if line.startswith("\x01"):
+                            shadda.append(line[1:].rstrip("\n"))
+                            continue
                         sp, _, feats = line.rstrip("\n").partition("\t")
                         m = -1
                         for x in feats.split("|"):
@@ -310,6 +333,8 @@ class Lexicon:
                     tags.pop(s, None)
             with gzip.open(tmp, "wt", encoding="utf-8") as fout:
                 fout.write("\x00adj\t" + " ".join(sorted(adjs)) + "\n")
+                for line in shadda:
+                    fout.write("\x01" + line + "\n")
                 for s in sorted(tags):
                     fout.write(f"{s}\t{tags[s]}\n")
             os.replace(tmp, path)

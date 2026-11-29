@@ -192,6 +192,28 @@ def finish_word(w: str, repair_clusters: bool = True) -> str:
     return w
 
 
+def shorten_unstressed(w: str) -> str:
+    """A long vowel outside the stressed syllable is short in Cairene: on a
+    stressed word (ˈ placed), shorten every other Vː (شافتها ʃaːfitha ->
+    ʃafitha once the stress is on -fit-)."""
+    out, stressed = [], False
+    i = 0
+    while i < len(w):
+        ch = w[i]
+        if ch == "ˈ":
+            stressed = True
+        elif ch in _VSET:
+            if i + 1 < len(w) and w[i + 1] == "ː":
+                out.append(ch + ("ː" if stressed else ""))
+                stressed = False
+                i += 2
+                continue
+            stressed = False
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 # ── 12: stress ──────────────────────────────────────────────────────────────
 _SYL_VOWEL = re.compile(r"[" + V + r"]ː?")
 

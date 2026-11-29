@@ -941,3 +941,26 @@ class TestContext(PinCase):
         from arz_frontend.lexicon import spread
         self.assertEqual(spread("Xaba.t[tilha"), "Xa.ba.t[tilha.")
         self.assertEqual(spread("katabit"), "katabit")
+
+
+class TestRound2Words(PinCase):
+    def test_msa_future(self):
+        g = g2p()
+        self.assertTrue(g("سيتم").replace("ˈ", "").startswith("sajatimm"))
+        self.assertEqual(g("ستتوقف").replace("ˈ", ""), "satatwaqqaf")
+        # not the future: ستات, سيارة, ستاشر
+        self.check([("ستات", "sittˈaːt"), ("ستاشر", "sittˈaːʃar")])
+        self.assertTrue(g("سيارة").replace("ˈ", "").startswith("sajjaːr"))
+
+    def test_suffix_vowel_cue_and_bare_word_for_espeak(self):
+        g = g2p()
+        self.assertEqual(g("كتبْتُ").replace("ˈ", ""), "katabt")        # damma: 1s (espeak alone: katbit)
+        self.assertEqual(g("كَتَبْتِ").replace("ˈ", ""), "katabti")     # kasra: 2fs
+        self.assertEqual(g("كتبتْ").replace("ˈ", ""), "katabit")        # sukun: 3fs
+
+    def test_written_numerals(self):
+        self.check([("تلاتة أيام", "tˈalat tijjˈaːm"), ("خمس شهور", "xˈamas tˈuʃhur"),
+                    ("خمسمية جنيه", "xumsumˈijja ɡinˈeːh"), ("عشرة آلاف", "ʕˈaʃar talˈaːf")])
+
+    def test_arabic_script_loans(self):
+        self.check([("الكافيه", "ʔilkafˈeːh"), ("الفايل", "ʔilfˈajl"), ("كابتشينو", "kabutʃˈiːno")])

@@ -24,7 +24,7 @@ Cairene processes cross the word boundary:
 
 import re
 
-from .gender import FEMALE_NAMES, MALE_NAMES, NAME_WORDS
+from .gender import FEMALE_NAMES, MALE_NAMES, NAME_WORDS, pron_person
 
 V = "aeiouɑ"
 _VOWEL_END = re.compile(r"[" + V + r"]ː?$")
@@ -141,8 +141,8 @@ def construct_state(units, lex=None):
         if u.fixed or not u.ipa or not nxt.ipa:
             continue
         w = _bare(u.text)
-        if not re.search(r"[ةه]$", w) or len(w) < 3 or _definite(w) or w in NOT_NOUN:
-            continue
+        if not re.search(r"[ةه]$", w) or len(w) < 3 or _definite(w) or w in NOT_NOUN or " " in w:
+            continue                    # (a lexicon phrase -- كل سنة -- is not a head)
         last = u.ipa[-1]
         if not re.search(r"[aɑ]$", last) or re.search(r"[aɑ]ː$", last):
             continue
@@ -154,6 +154,8 @@ def construct_state(units, lex=None):
             continue                    # أهم حاجة الناس, كل حاجة, على فكرة الموضوع
         n = _bare(nxt.text)
         w0 = w[1:] if w[:1] in "وف" and len(w) > 4 else w
+        if pron_person(n) or n in FUNCTION:
+            continue                    # كل سنة وانتي طيبة: a pronoun is no partner
         if nxt.fixed:
             ok = (not nxt.numeric and (w0 in PARTNERS or nxt.prefix == "ال")) or \
                 (nxt.numeric and not nxt.prefix and w0 in NUMBER_HEADS)
@@ -172,6 +174,54 @@ def construct_state(units, lex=None):
             ok = False
         if ok:
             u.ipa[-1] = last[:-1] + "it"
+
+
+# written numerals 3-10, long and short (construct) forms
+_NUMERAL = {}
+for _n, _forms in {3: "تلاتة تلاته ثلاثة تلات ثلاث", 4: "أربعة اربعة أربعه اربعه أربع اربع",
+                   5: "خمسة خمسه خمس", 6: "ستة سته ست", 7: "سبعة سبعه سبع",
+                   8: "تمانية تمانيه تمنية تمن تماني", 9: "تسعة تسعه تسع",
+                   10: "عشرة عشره عشر"}.items():
+    for _f in _forms.split():
+        _NUMERAL[_f] = _n
+_SHORT_NUMERAL = frozenset("تلات ثلاث أربع اربع خمس ست سبع تمن تماني تسع عشر".split())
+# the counted nouns that take t- after a numeral 3-10 (تلات تيام, خمس تلاف, ست تشهر)
+_T_NOUNS = {"أيام": "tijjaːm", "ايام": "tijjaːm", "إيام": "tijjaːm", "آلاف": "talaːf",
+            "الاف": "talaːf", "ألاف": "talaːf", "تيام": "tijjaːm", "شهور": "tuʃhur"}
+# written hundreds: the voice reads خمسمية xamsamijja; Cairene xumsumijja
+_HUNDRED_WORDS = {"تلتمية": "tultumijja", "تلتميه": "tultumijja", "ربعمية": "rubʕumijja",
+                  "ربعميه": "rubʕumijja", "خمسمية": "xumsumijja", "خمسميه": "xumsumijja",
+                  "ستمية": "suttumijja", "ستميه": "suttumijja", "سبعمية": "subʕumijja",
+                  "سبعميه": "subʕumijja", "تمنمية": "tumnumijja", "تمنميه": "tumnumijja",
+                  "تسعمية": "tusʕumijja", "تسعميه": "tusʕumijja"}
+
+
+def numerals(units):
+    """Written numerals on one clause, in place: the hundreds (خمسمية
+    xumsumijja); a numeral 3-10 before أيام / آلاف / شهور takes the construct
+    form and the noun its t- (تلاتة أيام talat tijjaːm, خمس شهور xamas
+    tuʃhur); the short form خمس is xamas before a noun."""
+    from .numbers import CONSTRUCT
+    for i, u in enumerate(units):
+        if u.fixed or len(u.ipa) != 1:
+            continue
+        w = _bare(u.text)
+        w0 = w[1:] if w[:1] == "و" and w[1:] in _HUNDRED_WORDS else w
+        if w0 in _HUNDRED_WORDS:
+            conj = re.match(r"^w[iuo]", u.ipa[0]) if w0 != w else None
+            u.ipa = [(conj.group() if conj else "") + _HUNDRED_WORDS[w0]]
+            continue
+        if w not in _NUMERAL or i + 1 >= len(units):
+            continue
+        nxt = units[i + 1]
+        if nxt.fixed or len(nxt.ipa) != 1:
+            continue
+        n = _bare(nxt.text)
+        if n in _T_NOUNS:
+            u.ipa = [CONSTRUCT[_NUMERAL[w]]]
+            nxt.ipa = [_T_NOUNS[n]]
+        elif w in ("خمس",) and len(n) >= 3 and not n.startswith("ال") and n not in FUNCTION:
+            u.ipa = [CONSTRUCT[5]]
 
 
 def elide_article(units, placement="host"):

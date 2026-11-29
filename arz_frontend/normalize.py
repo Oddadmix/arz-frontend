@@ -94,6 +94,7 @@ class Unit:
     numeric: bool = False
     display: str = ""
     raw: str = ""                          # what espeak is given, then its output
+    future: bool = False                   # the MSA future سـ: espeak reads the host
     unstressed: set = field(default_factory=set)   # word indices left unstressed
 
 

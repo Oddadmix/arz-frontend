@@ -59,6 +59,41 @@ _LANG_MARK = re.compile(r"\((?:[a-z-]{2,8})\)")
 _VERBATIM = "\uE0FD"        # legacy latin="espeak": an English word, kept as espeak wrote it
 
 
+# the MSA future سـ on an imperfect (سيتم, ستتوقف, سنعمل): espeak reads it as
+# part of the stem (siːtam). It is sa- + the verb, read in the MSA register:
+# the prefix vowel a (sajatimm, satatawaqqaf) and ق as q.
+_FUTURE = re.compile("^س[يتنأ][\u0621-\u064A]{2,}$")
+_MSA_HOSTS = frozenset("""
+يتم تتم يكون تكون نكون أكون يقوم تقوم نقوم أقوم يصبح تصبح يعقد تعقد يبدأ تبدأ نبدأ يستمر
+تستمر يصل تصل نصل يعلن تعلن نعلن يشارك تشارك يحصل تحصل يتوقف تتوقف يتمكن تتمكن نعمل يعمل
+تعمل أعمل يرى ترى نرى أرى يعود تعود نعود أعود يتحدث تتحدث يتناول تتناول يتعين يجري تجري
+يتابع تتابع نتابع يستقبل تستقبل يشهد تشهد يقدم تقدم نقدم يعرض تعرض يطلق تطلق يفتتح تفتتح
+يواجه تواجه يلتقي تلتقي يزور تزور يبحث تبحث يناقش تناقش يتخذ تتخذ يتطلب يسمح تسمح يدخل تدخل
+يرتفع ترتفع ينخفض تنخفض يتأثر تتأثر يحدد تحدد يضم تضم يغادر تغادر يصدر تصدر يتلقى تتلقى
+""".split())
+
+
+def _msa_future(w, lex):
+    """True when w is the MSA future سـ + an imperfect (not ستات, سيارة)."""
+    from .lexicon import P3MS, P23, P1S, PPL
+    if not _FUTURE.match(w):
+        return False
+    host = w[1:]
+    if host in _MSA_HOSTS:
+        return True
+    return lex is not None and bool(lex.tag(host) & (P3MS | P23 | P1S | PPL)) and not lex.tag(w) \
+        and not lex.is_ambiguous(w)
+
+
+def _future_ipa(text, host_ipa):
+    """sa + the host in the MSA register (jitimm -> sajatimm)."""
+    w = re.sub(r"^([jtn])[ie]", r"\1a", host_ipa, count=1)
+    n_glottal = len(re.findall("ʔ+", w[1:]))
+    if "ق" in text and not re.search("[أإآؤئء]", text[2:]) and text.count("ق") == n_glottal:
+        w = w[:1] + w[1:].replace("ʔ", "q")
+    return "sa" + w
+
+
 class EgyptianG2P:
     """Text -> IPA phonemes for Cairene Egyptian Arabic.
 
@@ -145,9 +180,11 @@ class EgyptianG2P:
             for u in units:
                 if u.fixed:
                     u.ipa = [prepare_word(w) for w in u.ipa if w]
-                    u.unstressed = {i for i, w in enumerate(u.ipa) if u.numeric and w == "wi"}
+                    u.unstressed = {i for i, w in enumerate(u.ipa) if u.numeric and w in ("wi", "wu")}
                 else:
                     u.ipa, u.unstressed = self._words_of(u.raw)
+                    if u.future and len(u.ipa) == 1:
+                        u.ipa = [_future_ipa(gender._bare(u.text), u.ipa[0])]
                 # final ي is -i even after an emphatic, where espeak writes
                 # its backed allophone e (فاضي fɑːde -> fɑːdi)
                 if not u.fixed and len(u.ipa) == 1 and _FINAL_YA.search(u.text):
@@ -289,6 +326,7 @@ class EgyptianG2P:
                 u.ipa = [w if w.startswith(_VERBATIM) else finish_word(w, repair_clusters=not u.hand)
                          for w in u.ipa]
             units = [u for u in units if u.ipa]
+            sandhi.numerals(units)
             if self.construct:
                 sandhi.construct_state(units, self.lex)
             if self.elision != "off":
@@ -327,7 +365,13 @@ class EgyptianG2P:
                 for units in a.clauses:
                     for u in units:
                         if not u.fixed:
-                            u.raw = _SUFFIX_HARAKA.sub("", u.text)
+                            # a vowel on the suffix ك / ت is a gender / person cue
+                            # (read by the context pass); espeak gets the word
+                            # without its harakat (كتبْتُ would be katbit)
+                            u.raw = gender._bare(u.text) if _SUFFIX_HARAKA.search(u.text) else u.text
+                            u.future = _msa_future(gender._bare(u.raw), self.lex)
+                            if u.future:
+                                u.raw = u.raw[1:]          # espeak reads the host verb
                             keys.append(u.raw)
         raws = iter(self._raw(keys))
         for g in analyses:

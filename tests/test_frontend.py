@@ -675,7 +675,7 @@ class TestSandhi(PinCase):
     def test_construct_type_heads(self):
         self.check([("عندي حصة رسم", "ʕˈandi ħˈesset rˈasam"), ("حصة عربي", "ħˈesset ʕˈarabi"),
                     ("عندنا عزومة الخميس", "ʕandˈina ʕozˈuːma lxamˈiːs"),       # a day name: no -it
-                    ("استنى شوية الأكل يخلص", "ʔistˈanna ʃwˈajja lʔˈakl jixˈɑllɑs")])   # adverbial شوية
+                    ("استنى شوية الأكل يخلص", "ʔistˈanna ʃwˈajja lʔˈakl jˈixlɑs")])   # adverbial شوية
 
     def test_construct_not_before_adjective(self):
         self.check([

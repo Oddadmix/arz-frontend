@@ -7,21 +7,69 @@ for the `arz` voice of the [Oddadmix/espeak-ng fork](https://github.com/Oddadmix
 (97.2% token accuracy on undiacritized text), so the camel-tools step Nabra
 needs for MSA is unnecessary here.
 
-## Pipeline
+## Pipeline (egy-v2)
+
+The espeak `arz` voice was designed to feed a post-processing layer
+(`tts7/arz_g2p.py`, see `tools-arz/README.md` in the fork). Until egy-v2 this
+package went straight from espeak to the cleaner; it now carries that layer,
+ported and extended:
 
 ```
 raw text
-  │  normalize_text      citations [1] / (رويترز) dropped · Latin runs dropped
-  │                      (training policy) · punctuation -> space · %/$ kept
-  ▼                      (espeak verbalizes them) · tatweel stripped
-normalized text ──► display_text   (for metadata.csv)
-  │  phonemize           fork's espeak-ng, -xq --ipa -v arz, batched
+  │  normalize.analyse    unicode (NFKC presentation forms, Persian letters,
+  │                       Eastern digits, ٪ ٫ ٬, ZWNJ/ZWJ/bidi, ٰ ٱ), citations,
+  │                       URLs/e-mails, Latin -> IPA, numbers (construct
+  │                       numerals, times + ص/م, dates, fractions, decimals,
+  │                       thousands, %, ranges, minus, ordinals, ال+N, phones /
+  │                       IDs / codes digit by digit), currency and units,
+  │                       abbreviations, tatweel proclitics, emoji/symbols out,
+  │                       elongation, lone letters -> clauses of units
   ▼
-raw IPA
-  │  clean_phonemes       (en)/(arz) markers stripped · ˤ collapsed · syllable
-  ▼                      dots stripped · digits asserted absent · vocab-validated
-phonemes  (every char ∈ KNOWN_VOCAB, or an exception — never silent garbage)
+units ──► display_text
+  │  phonemize_words      espeak-ng -v arz, ONE RECORD PER WORD (1:1 by
+  │                       construction; cached; the 9 multi-word lexicon
+  │                       phrases are sent whole)
+  ▼
+  │  postprocess.prepare_word   markup, ˤ, Cː->CC, glide, ɑɑ -> ɑː
+  │  gender.apply               -ak/-ik, -t/-ti/-it, ʔinta/ʔinti from context
+  │  postprocess.finish_word    one long vowel, VːCC, CCC repair, initial ʔ, no ʔʔ
+  │  sandhi                     ة construct -it, article elision, (CC#C)
+  │  postprocess.cairene_stress
+  ▼
+phonemes  (strict: TTS tokens only -- validate_tts_tokens -- or ValueError)
 ```
+
+Options: `EgyptianG2P(latin="translit"|"drop"|"espeak", addressee="auto"|"m"|"f",
+elision="host"|"previous"|"off", construct=True, epenthesis=False, strict=None)`.
+`process_batch(texts, addressee=...)` overrides the addressee per call.
+
+* **Article elision** after a vowel-final word (the speaker elides 81%):
+  `في البيت` -> `fˈi lbˈeːt`. The article consonant stays on its host by
+  default (the vowel-final word keeps its own form); `elision="previous"`
+  gives arz_g2p's `fˈil bˈeːt`.
+* **ة construct state** before a definite noun, a place/person name, or after
+  a measure noun: `خدمة العملاء` -> `xˈidmit ʔilʕamlˈaːʔ`, `شوية ملح` ->
+  `ʃwˈajjit mˈalħ`. Conservative: not after an elative/quantifier, not on
+  adverbs and adjectives, not before a prepositional phrase.
+* **CC#C epenthesis** (`كل حاجة` -> `kˈulli ħˈaːɡa`) is off by default: the
+  data audit measured it in only ~6% of the speaker's tokens.
+* **Context gender.** With `addressee="auto"` the feminine reading is chosen
+  when the sentence cues it (إنتي; يا + a feminine noun or female name;
+  إنت + a feminine adjective; an explicit 2fs form; a kasra on ـكِ / ـتِ),
+  masculine otherwise. 3fs `-it` on a ت-final perfect needs a feminine subject
+  right before it (هي, a female name, a ة-noun): `هي عملت` -> `hˈijja ʕˈamalit`.
+* **Latin** is transliterated into Egyptian phones (brand table, letter-by-
+  letter acronyms, a fallback mapper); Arabic-script loans (كود, الواي فاي,
+  اللابتوب ...) are read the same way.
+
+## Strict TTS tokens
+
+`validate_tts_tokens` accepts only the TTS inventory of `tiny_voca/text.py`:
+25 consonants `b t d k ɡ q ʔ f v p s z ʃ ʒ x ɣ ħ ʕ h m n l r w j`, the vowels
+`a aː i iː u uː e eː o oː ɑ ɑː`, the stress marks `ˈ ˌ`, and single spaces
+(a geminate is written `CC`, never `Cː`). The pipeline enforces it unless
+`latin="espeak"`. `validate_vocab` (Kokoro's 178 symbols) is kept for the
+legacy cleaner.
 
 ## The one deliberate divergence from a naive Nabra port: keep the backed vowels
 
@@ -50,6 +98,10 @@ the lexicon gaps is voice work for a later round (it must go through the
 repo's round discipline: `setrow.py` → regenerate → `ctest` → corpus snapshot).
 
 ## Stress marks are kept (deliberate)
+
+Since egy-v2 they are re-placed by `postprocess.cairene_stress` (the same
+rule as the fork's stressRule 16) on the final string, because the
+post-processing moves syllables (cluster repair, elision, shortening).
 
 An early draft of this spec stripped `ˈ`/`ˌ`. We keep them:
 
@@ -107,13 +159,13 @@ project). Train with `kmodel.vocab.update(EXTRA_SYMBOLS)` exactly as Nabra does.
 | `[1]`, `[فر]` | dropped | never voiced (Nabra precedent) |
 | `(رويترز)`, `(أ ف ب)`, `(AP)` | dropped (denylist `_SOURCE_TAG`) | source tags, not voiced; policy knob — extend the list |
 | other `(…)` | kept, voiced | narrator voices them (Nabra precedent) |
-| Latin runs | dropped by default, counted | training text/audio alignment; `keep_latin=True` preserves |
+| Latin runs | **transliterated** (egy-v2 default), counted | they are in the audio; `keep_latin=False` drops, `keep_latin=True` gives espeak's English (outside the TTS set) |
 | emails/URLs | dropped wholesale | so `@`/`.` residue never reaches espeak |
-| `؟ ? ! . … ، ؛ :` | → space | **phoneme-neutral** (verified): espeak emits no pause tokens in `-xq --ipa`; the clause newline becomes a space after cleaning. Also gives the batcher its 1:1 line guarantee |
+| `؟ ? ! . … ، ؛ :` | → clause break, output space | sandhi stops at it; `. , :` between digits is part of a number (2.5, 1,500, 5:05) |
 | `«»""''()[]{}*&@#+=/\_~^|–—` | → space | noise espeak handles poorly (`&` is mangled) |
-| `%`, `$` | **kept** | espeak verbalizes: `50%`→`xamsiːn filmijja`, `100$`→`mijja dullar`; dropping loses spoken content |
-| digits (`3`, `١٢`) | kept for espeak | espeak expands (`3`→`talaːta`); cleaner **raises** if any digit survives |
-| tatweel `ـ` | stripped | decoration; espeak drops it silently |
+| `%` `٪`, `$` `€` `£` EGP LE ج.م | spelled | `50%` → `xamsˈiːn fˈi lmˈijja`, `100$` → `mˈiːt dulˈɑːr` (construct numeral) |
+| digits (`3`, `١٢`) | verbalized here (`numbers.py`, same words as espeak) | construct numerals, times, dates ...; no digit can reach the output |
+| tatweel `ـ` | proclitic + ـ fused with its word (الـ بـ لـ), else stripped | `الـ WiFi` → `ʔilwajfˈaːj` |
 | alef/hamza `أإآءؤئ` | **not** normalized | voice handles all forms; folding would change phonemization (`آ`→`ʔaː` vs `ا`→`a`) |
 | tashkeel | kept | signal, not noise; voice validated on diacritized input |
 
@@ -135,7 +187,7 @@ as requiring retraining or a compatibility audit.
 ## Tests
 
 ```bash
-python -m unittest discover -s tests   # needs the fork built + ARZ_ESPEAK_ROOT
+ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v3/build python -m unittest discover -s tests
 ```
 
 Includes a 200-row wild-corpus test (Egyptian translation dataset, Arabic

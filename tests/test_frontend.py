@@ -152,7 +152,7 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(normalize_text("تمااااام")[0], "تمام")
         self.assertEqual(normalize_text("حلوووووة")[0], "حلوة")
         self.assertEqual(normalize_text("لاااا")[0], "لا")
-        self.assertEqual(normalize_text("هههههه حلو")[0], "حلو")
+        self.assertEqual(normalize_text("خخخخخ حلو")[0], "حلو")
         # a genuine double letter stays
         self.assertEqual(normalize_text("رأيي")[0], "رأيي")
 
@@ -1146,4 +1146,24 @@ class TestLatinReadings(PinCase):
         self.check([
             ("هموت من الضحك :D", "hamˈuːt mˈin iddˈeħk"), ("بحبك <3", "baħˈebbak"),
             ("-_- ماشي", "mˈaːʃi"), ("ok :P", "ʔˈokeː"), ("xD", ""), ("T_T", ""),
+        ])
+
+
+# ── laughter and elongation (round 3) ───────────────────────────────────────
+class TestLaughterAndElongation(PinCase):
+    def test_laughter_is_read(self):
+        self.check([
+            ("هههههه", "hˈahaha"), ("ههه", "hˈaha"), ("هاها ماشي", "hˈaha mˈaːʃi"),
+            ("والله ههههه", "wˈalla hˈahaha"), ("خخخخخ", ""),
+            # its own clause: no construct state, no article elision across it
+            ("واضح إنك تخنت شوية ههه", "wˈɑːdeħ ʔˈinnak tixˈint ʃwˈajja hˈaha"),
+            ("ههه الواد ده", "hˈaha ʔilwˈaːd dˈa"),
+        ])
+
+    def test_stretched_letters(self):
+        self.check([
+            ("بجددددد", "biɡˈadd"), ("تماممممم", "tamˈaːm"), ("نعمممم", "nˈaʕam"),
+            ("ممكككن", "mˈumkin"), ("جمممميل", "ɡamˈiːl"),
+            # kept doubled: ل, ن (a stem nn + ني), a word-initial run, a two-letter interjection
+            ("اللللي", "ʔˈilli"), ("مجننني", "miɡˈanni"), ("مممممكن", "mˈumkin"), ("هممم", "hˈamm"),
         ])

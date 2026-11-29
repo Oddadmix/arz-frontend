@@ -651,9 +651,18 @@ _AMP = re.compile(r"\s*&\s*")
 _DASH = re.compile("\\s*[\u2010-\u2015\u2212]+\\s*|\\s+-+\\s+|^\\s*-+\\s*|\\s*-+\\s*$")
 _KEEP = re.compile(rf"[^{AR}{HARAKAT}{SLOT}\s{re.escape(CLAUSE_PUNCT)}]+")
 _KEEP_LATIN = re.compile(rf"[^{AR}{HARAKAT}{SLOT}A-Za-z'\s{re.escape(CLAUSE_PUNCT)}]+")
-_LAUGH = re.compile(rf"(?<![{AR}])(?:ه{{3,}}|[هخ]{{4,}}|(?:ها){{3,}}|(?:هع){{2,}})(?![{AR}])")
+# laughter: ههههه / هاهاها is read as laughing (haha, hahaha); خخخخ and
+# mixed runs are dropped
+_LAUGH = re.compile(rf"(?<![{AR}])(?:ه{{3,}}|(?:ها){{2,}}ه?)(?![{AR}])")
+_LAUGH_DROP = re.compile(rf"(?<![{AR}])(?:[هخ]{{4,}}|(?:هع){{2,}})(?![{AR}])")
 _STRETCH_VOWEL = re.compile(r"([اويأإآى])\1{2,}")
 _STRETCH_CONS = re.compile(rf"([{AR}])\1{{2,}}")
+# a stretched letter is one letter: at the end (بجددد biɡadd, تماممم, نعممم)
+# and inside the word (ممكككن, جمممميل); ل (اللللي -> اللي), ن (مجننني, a
+# stem nn + ني), a word-initial run (مممكن -> ممكن) and the end after a
+# single letter (هممم, أححح: an interjection) stay doubled
+_STRETCH_MID = re.compile(rf"(?<=[{AR}])((?![لن])[{AR}])\1{{2,}}(?=[{AR}])")
+_STRETCH_LAST = re.compile(rf"(?<=[{AR}][{AR}])([{AR}])\1{{2,}}(?![{AR}{HARAKAT}])")
 _STRETCH_FINAL = re.compile(r"(?<=[\u0621-\u064A])اا+(?=\s|$)")   # لاا -> لا (not يي: رأيي, زيي)
 _LONE_ARTICLE = re.compile(rf"(?<![{AR}{HARAKAT}])ال\s+(?=[{AR}])")
 _LONE_ARTICLE_END = re.compile(rf"(?<![{AR}{HARAKAT}])ال(?![{AR}{HARAKAT}{SLOT}])")
@@ -787,8 +796,12 @@ def _prepare(text, latin="translit"):
     keep = _KEEP_LATIN if latin == "espeak" else _KEEP
     stats["symbols_stripped"] = len(keep.findall(text))
     text = keep.sub(" ", text)
-    text = _LAUGH.sub(" ", text)
+    text = _LAUGH.sub(lambda m: " , " + slots.add(["hahaha"] if len(m.group()) >= 5 else ["haha"], m.group()) + " , ",
+                      text)
+    text = _LAUGH_DROP.sub(" ", text)
     text = _STRETCH_VOWEL.sub(r"\1", text)
+    text = _STRETCH_LAST.sub(r"\1", text)
+    text = _STRETCH_MID.sub(r"\1", text)
     text = _STRETCH_CONS.sub(r"\1\1", text)
     text = _STRETCH_FINAL.sub("ا", text)
     text = _LONE_ARTICLE.sub("ال", text)

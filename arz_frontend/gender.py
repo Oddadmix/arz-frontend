@@ -1247,8 +1247,8 @@ def _form_cues(seq, words, clause_of, out, lex):
     n = len(words)
     for i in range(n):
         w = words[i]
-        if seq[i][2] is None or not lex.is_ambiguous(w):
-            continue
+        if seq[i][2] is None or not lex.is_ambiguous(w) or lex.voice_is_other(w) and w in lex.adjectives:
+            continue                    # (الحل سهل: the voice's sahl is the adjective, not a verb)
         prev = words[i - 1] if i and clause_of[i - 1] == clause_of[i] else ""
         nxt = words[i + 1] if i + 1 < n and clause_of[i + 1] == clause_of[i] else ""
         rows = lex.form_rows(w)
@@ -1256,6 +1256,9 @@ def _form_cues(seq, words, clause_of, out, lex):
         has1 = any(f.lemma.endswith("#I") for f in feats)
         has2 = any(f.lemma.endswith("#II") for f in feats)
         subj = _subject_like(prev, lex)
+        if subj and lex.voice_is_other(w) and not w.endswith(("ت", "و", "وا")) and w[:1] not in "تينأابه" \
+                and (prev.endswith("ة") or prev.startswith("ال") and prev.endswith("ه")) and _fem_capable(prev):
+            continue                    # الإجابة غلط: a bare 3ms cannot agree with a feminine subject
         if not subj and out[i].person == "3fs":
             j = i - 1
             while j >= 0 and j >= i - 6 and clause_of[j] == clause_of[i]:

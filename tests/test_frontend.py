@@ -899,17 +899,17 @@ class TestContext(PinCase):
         import re as _re
         phrases = [p.strip() for p in _re.split("[،,.؟?!:;؛…]+", sentence) if p.strip()]
         out = []
-        for _, ph in g2p().process_phrases(phrases, **kw):
+        for _, ph in g2p().process_phrases(phrases, text=sentence, **kw):
             out += ph.split()
         toks = _re.findall("[ء-يً-ْ]+", sentence)
         self.assertEqual(len(out), len(toks), (sentence, out))
         return out[toks.index(word)].replace("ˈ", "").replace("ˌ", "")
 
     def test_dev_set(self):
-        # my own sentences (tests/dev/context_gender.tsv); the expected forms
+        # my own sentences (tests/dev/*.tsv); the expected forms
         # follow the voice's base readings, which move with the espeak tree,
         # so the gate is a rate, and every miss is printed
-        rows = list(_dev_rows("context_gender.tsv"))
+        rows = _dev_rows("context_gender.tsv") + _dev_rows("context_gender2.tsv") + _dev_rows("third_fem.tsv")
         got = [self.target_ipa(r[0], r[1]) for r in rows]
         bad = [(r[0], r[2], x) for r, x in zip(rows, got) if x != r[2]]
         for b in bad:

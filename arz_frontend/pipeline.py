@@ -312,7 +312,7 @@ class EgyptianG2P:
             validate_vocab(ph, raw_text)
         return ph
 
-    def _run(self, groups, addressee):
+    def _run(self, groups, addressee, texts=None):
         """groups: list of lists of raw texts; the texts of one group share
         their context (one sentence split into phrases)."""
         if addressee not in (None, "auto", "m", "f"):
@@ -338,15 +338,16 @@ class EgyptianG2P:
                             u.raw = next(raws)
                 self._prepare(a)
         jobs = []
-        for g, texts in zip(analyses, groups):
+        for gi, (g, phrases) in enumerate(zip(analyses, groups)):
             addr = addressee or self.addressee
             if addr == "auto":
-                addr = gender.detect_addressee(" ، ".join(texts), self.lex) or "m"
+                full = texts[gi] if texts and texts[gi] else " ، ".join(phrases)
+                addr = gender.detect_addressee(full, self.lex) or "m"
             jobs += self._context(g, addr)
         self._resolve(jobs)
         self._apply_jobs(jobs)
-        return [[(a.display, self._finish(a, t)) for a, t in zip(g, texts)]
-                for g, texts in zip(analyses, groups)]
+        return [[(a.display, self._finish(a, t)) for a, t in zip(g, phrases)]
+                for g, phrases in zip(analyses, groups)]
 
     def process(self, raw_text: str, addressee: str | None = None) -> tuple:
         """Full pipeline for one text. Returns (display_text, phonemes)."""
@@ -359,18 +360,20 @@ class EgyptianG2P:
         ``"f"``."""
         return [r[0] for r in self._run([[t] for t in raw_texts], addressee)]
 
-    def process_phrases(self, phrases: list, addressee: str | None = None) -> list:
+    def process_phrases(self, phrases: list, addressee: str | None = None, text: str | None = None) -> list:
         """The phrases of ONE sentence (split at its pauses by the caller):
         each is phonemized on its own (sandhi stops at the pause), but they
         share their context -- the addressee and the subject of a verb carry
         over (يا مريم، نفسك ... / مامتي، لما رجعت ...). Returns
-        [(display_text, phonemes)] per phrase."""
-        return self._run([list(phrases)], addressee)[0] if phrases else []
+        [(display_text, phonemes)] per phrase. ``text``: the sentence as
+        written (its punctuation -- a ؟ -- weighs the addressee cues);
+        default: the phrases joined with commas."""
+        return self._run([list(phrases)], addressee, [text])[0] if phrases else []
 
-    def process_sentences(self, groups: list, addressee: str | None = None) -> list:
+    def process_sentences(self, groups: list, addressee: str | None = None, texts: list | None = None) -> list:
         """Many sentences at once, each a list of phrases (process_phrases
-        over a batch, one espeak call)."""
-        return self._run([list(g) for g in groups], addressee)
+        over a batch, one espeak call); ``texts``: each sentence as written."""
+        return self._run([list(g) for g in groups], addressee, texts)
 
     def __call__(self, raw_text: str, addressee: str | None = None) -> str:
         """Convenience: return just the phonemes."""

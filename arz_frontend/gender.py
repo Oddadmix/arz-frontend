@@ -170,8 +170,9 @@ FEM_ANIMATE = frozenset("""
 العيلة العيله القطة القطه البقرة الفرخة الكلبة
 """.split())
 FEM_NOUNS = FEM_ANIMATE | frozenset("""
-مصر الدنيا الشمس الأرض الارض النار الحرب الدار العين الإيد الايد الريح البلد الحياة
-""".split())
+مصر الدنيا الشمس الأرض الارض النار الحرب الدار العين الإيد الايد الريح البلد الحياة الكهربا
+الكهرباء السما الدنيا العصا الرجل
+""".split()) - {"الرجل"}
 MASC_SUBJ = frozenset("""
 الولد ولد الراجل أبويا ابويا بابا جوزي أخويا اخويا ابني إبني جدي عمي خالي صاحبي جاري زميلي
 المدير الدكتور الأستاذ الاستاذ المدرس الظابط العسكري البواب السواق الموظف الوزير الرئيس
@@ -188,6 +189,11 @@ _CLAUSE_OPEN = frozenset("""
 يعني حتى حتي كأن كإن ولكن أما اما بينما لحد لغاية لغايه ده دي
 """.split())
 _REL = frozenset("اللي اللى الي إللي".split())
+_DEMONSTRATIVE = frozenset("ده دي دا دول دى ديه دة".split())
+# feminine heads of a construct whose partner may be masculine (مرات خالي)
+_FEM_HEADS = frozenset("""
+مرات بنت أم ام ست أخت اخت مامت خالة خالت عمة عمت جدة صاحبة صاحبت مرت حماة حمات طنط
+""".split())
 _QUESTION = frozenset("""
 إيه ايه ليه فين إزاي ازاي امتى إمتى مين كام هل أيه اية
 """.split())
@@ -351,7 +357,7 @@ _FEM_KI = re.compile(r"^[ء-ي]{2,}[^ي]كي(?:ش)?$")
 # ـكي that is not the 2fs pronoun: roots in كي (حكي بكي اشتكي), nisba adjectives
 # and names in -سكي (تركي, ملكي, ليفاندوفسكي)
 _KI_NOT = re.compile(r"(?:حكي|بكي|شكي|سكي|زكي|ذكي|مكي|تركي|ملكي|بنكي|فلكي|سلكي|حركي|شركي|"
-                     r"تيكي|نيكي|ريكي|ميكي|دكي|ركي)(?:ش)?$")
+                     r"تيكي|نيكي|ريكي|ميكي|دكي|ركي|شتكي|روكي|انكي|وكي|لكي|تكي)(?:ش)?$")
 # -يكي after a long ii: يخليكي, يديكي, عليكي, فيكي (not أمريكي, كلاسيكي)
 _FEM_IKI = re.compile(r"(?:لي|دي|في|بي|علي|ولي)كي(?:ش)?$")
 # يا + these is an exclamation, not an address (يا خسارة, يا فرحتي)
@@ -448,6 +454,15 @@ _COMPLEMENT_TAKERS = frozenset("""
 _ADDR_STRONG = frozenset("شكلك باينك بانك لو حضرتك بقيتي كنتي مانتي إنتي انتي".split())
 
 
+# spellings the paradigm tags call 2fs that are the same in the masculine
+# (a defective imperative + clitic: خليني, وريني, خليه are xalliːni ... for
+# both) or as often something else (عينيها her eyes, فرحتي my joy)
+_NOT_2FS = frozenset("""
+خليه خليها خليهم خليني خلينا وريني وريه وريها اديني اديه اديها ادينا عينيها عينيه جسدي مهدي
+شوشي كنتاكي إيناكي فرحتي ورديه بوسي
+""".split())
+
+
 def _is_2fs_form(w, lex=None):
     """An explicitly 2fs word (a verb of the 2fs, a ـكي pronoun)."""
     from .lexicon import P2FS, K2FS
@@ -455,8 +470,14 @@ def _is_2fs_form(w, lex=None):
         return True
     if (_FEM_KI.match(w) and not _KI_NOT.search(w) or _FEM_IKI.search(w)) and not w.startswith("ال"):
         return True
-    if lex is not None and not w.startswith("ال"):
-        if lex.tag(w) & (P2FS | K2FS) and not lex.is_ambiguous(w):
+    if w in _NOT_2FS or (len(w) > 4 and w[0] in "وف" and w[1:] in _NOT_2FS):
+        return False
+    if lex is not None and not w.startswith("ال") and not lex.is_ambiguous(w):
+        m = lex.tag(w)
+        # ـكي: only that spelling is 2fs (ملاك, شفتك are read -ak as well)
+        if m & K2FS and not w.endswith("ك") and not w.endswith("كش"):
+            return True
+        if m & P2FS:
             return True
     return False
 
@@ -573,6 +594,21 @@ def detect_addressee(text: str, lex=None):
 _NOT_SUBJECT = frozenset("""
 الله لله والله بالله دلوقتي لوقتي ساعتها وقتها ساعتي ساعات أوقات اوقات الساعة الساعه
 """.split())
+_VERB_TAGS = 1 | 2 | 4 | 8 | 256 | 512 | 128     # lexicon P3FS P2FS P1S P3MS P23 PPL K2FS
+# -ات plurals of people (they take a plural verb as often)
+_HUMAN_AT = frozenset("البنات الستات السيدات الطالبات الأمهات الامهات الأخوات الاخوات الزميلات".split())
+# time / measure nouns: an adverbial after an intransitive verb (فضلت ساعة)
+_TIME_NOUNS = frozenset("""
+ساعة ساعه مدة مده فترة فتره سنة سنه مرة مره ليلة ليله شوية شويه دقيقة دقيقه لحظة لحظه
+جمعة جمعه حبة حبه طول
+""".split())
+# verbs whose subject follows them as often as not and which take no object:
+# a feminine noun after them is the subject (حصلت مشكلة, وصلت رسالة, خلصت الحفلة)
+INTRANSITIVE = frozenset("""
+حصل وصل جه جا فضل خلص بدأ ابتدى وقع ظهر اختفى ضاع باظ اتكسر انكسر اتقطع اتقفل اتفتح اتلغى
+اتأجل اتأخر عدى فات قام مات اتولد غلي غلى نزل طلع رجع جرى اتغير اتحسن زاد قل نقص هدي ولع
+اتحرق اتسرق انتهى اتنشر اتعمل اتباع اتصلح اتشال وقف اشتغل
+""".split())
 _POSS_FEM = re.compile(r"(?:تي|تك|تنا|ته|تها|تهم|تكم)$")
 
 
@@ -592,8 +628,10 @@ def _is_fem_subject(w, lex=None, strict=False):
     w0 = w[1:] if len(w) > 3 and w[0] in "وف" and not w.startswith(("فا", "وا")) else w
     if w0.startswith("ال") and len(w0) > 4 and (w0.endswith("ة") or w0.endswith("ه") and not w0.endswith(("اه", "له"))):
         return True
-    if _POSS_FEM.search(w0) and len(w0) >= 5 and lex is not None and not lex.tag(w0) \
-            and not lex.is_ambiguous(w0):
+    if w0.startswith("ال") and len(w0) > 5 and w0.endswith("ات") and w0 not in _HUMAN_AT:
+        return True                             # الامتحانات خلصت, الحاجات غليت (non-human plural)
+    if _POSS_FEM.search(w0) and len(w0) >= 5 and lex is not None and not lex.is_ambiguous(w0) \
+            and not lex.tag(w0) & _VERB_TAGS:
         return True                             # عربيتي, صورتك, شركتنا, مراته
     return False
 
@@ -726,7 +764,16 @@ def plan(seq, addressee, lex=None):
                 j -= 1
                 steps += 1
                 continue
-            opens = not same_clause(j - 1, i) or words[j - 1] in _CLAUSE_OPEN
+            if w in _DEMONSTRATIVE and same_clause(j - 1, i):
+                j -= 1                    # البنت دي اتعلمت: the noun before دي
+                steps += 1
+                continue
+            pw = words[j - 1] if same_clause(j - 1, i) else ""
+            opens = not pw or pw in _CLAUSE_OPEN or pw in _ADVERBS or \
+                (len(pw) > 3 and pw[0] in "وف" and pw[1:] in _ADVERBS)
+            # the head of a construct decides (مرات خالي, بنت عمي, أم أحمد)
+            if same_clause(j - 1, i) and words[j - 1] in _FEM_HEADS:
+                return "3fs"
             if _is_fem_subject(w, lex, strict=not opens):
                 return "3fs"
             if _is_masc_subject(w):
@@ -739,9 +786,46 @@ def plan(seq, addressee, lex=None):
             steps += 1
         return None
 
+    def relative_head(i):
+        """N اللي ... V: the noun before the nearest اللي of the clause (up to
+        8 words back, no pronoun or clause opener between) is V's subject --
+        of a subject relative (البنت اللي اتصلت) or of the main verb after an
+        object relative (البنت اللي شفتها امبارح اتصلت) -- unless V itself
+        carries the resumptive pronoun (البنت اللي شفتها)."""
+        j = i - 1
+        while same_clause(j, i) and j >= i - 8:
+            w = words[j]
+            if pron_person(w) or w in _CLAUSE_OPEN:
+                return None
+            if w in _REL:
+                if not same_clause(j - 1, i):
+                    return None
+                k = j - 1
+                if words[k] in _DEMONSTRATIVE and same_clause(k - 1, i):
+                    k -= 1
+                if words[i].endswith("ها") and i == j + 1:
+                    return None
+                if _is_fem_subject(words[k], lex) or same_clause(k - 1, i) and words[k - 1] in _FEM_HEADS:
+                    return "3fs"
+                if _is_masc_subject(words[k]):
+                    return "3ms"
+                return None
+            j -= 1
+        return None
+
+    def lemma(w):
+        if lex is None:
+            return w[:-1] if w.endswith("ت") else None
+        for c in (w, w[1:] if w[:1] in "وف" and len(w) > 3 else None):
+            rows = lex.rows(c) if c else []
+            if rows:
+                return rows[0][1].split(":", 1)[0]
+        return w[:-1] if w.endswith("ت") else None
+
     def subject_after(i):
         j = i + 1
         steps = 0
+        intrans = lemma(words[i]) in INTRANSITIVE
         while same_clause(j, i) and steps < 3:
             w = words[j]
             p = pron_person(w)
@@ -749,6 +833,11 @@ def plan(seq, addressee, lex=None):
                 return p
             if _is_fem_subject(w, lex, strict=True):
                 return "3fs"
+            if intrans and steps == 0 and not w.startswith(("بال", "لل", "وال")) and (
+                    _is_fem_subject(w, lex) or re.search("[ة]$", w) and not _is_fem_adj(w, lex)
+                    and w not in _ADVERBS and w not in _TIME_NOUNS and len(w) > 2
+                    or w.startswith("ال") and w.endswith("ات")):
+                return "3fs"              # حصلت مشكلة, وصلت الرسالة, خلصت الامتحانات
             if _is_masc_subject(w):
                 return "3ms"
             if w in _ADVERBS:
@@ -759,15 +848,21 @@ def plan(seq, addressee, lex=None):
         return None
 
     def next_verb(i):
+        """The person of the next verb that shows it: in the clause (قعدت
+        تعيط), or a verb coordinated with و / ف later in the sentence that
+        shares the subject (رجعت البيت وقالتلي ...)."""
         j = i + 1
-        while same_clause(j, i) and j <= i + 4:
+        while j < n and j <= i + 10:
             w = words[j]
             if pron_person(w) or _is_fem_subject(w, lex, strict=True) or _is_masc_subject(w) \
                     or w in _CLAUSE_OPEN:
                 return None
             p = verb_person(w, lex)
-            if p:
+            if p and (same_clause(j, i) and j <= i + 4 or w[0] in "وف" and p in ("3fs", "1s", "2fs")):
                 return p
+            if p or seq[j][2] is not None and is_t_target(w, seq[j][2], lex):
+                if not same_clause(j, i):
+                    return None
             j += 1
         return None
 
@@ -806,6 +901,8 @@ def plan(seq, addressee, lex=None):
             person = "1s"
         if person is None:
             sb = subject_before(i)
+            if sb is None:
+                sb = relative_head(i)
             if sb is not None:
                 person = ("2fs" if addressee == "f" else "2ms") if sb == "2" else sb
         if person is None:

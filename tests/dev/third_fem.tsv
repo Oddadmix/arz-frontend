@@ -1,0 +1,28 @@
+# sentence	target	expected	cue -- 3fs perfect in running text (my own sentences)
+البنت دي اتعلمت السواقة في شهر	اتعلمت	ʔitʕallimit	subj_dem
+الست اللي ساكنة فوقينا اشتكت من الدوشة	اشتكت	ʔiʃtakit	subj_rel
+جدتي الله يرحمها عاشت تسعين سنة	عاشت	ʕaːʃit	unamb
+مامتي امبارح عملت محشي	عملت	ʕamalit	subj_adv
+أختي الكبيرة اتجوزت السنة اللي فاتت	اتجوزت	ʔitɡawwizit	subj_np
+الدكتورة كتبتلي علاج جديد	كتبتلي	katabitli	subj_def
+المدرسة شرحت الدرس كويس	شرحت	ʃaraħet	subj_def
+القطة شربت اللبن كله	شربت	ʃirbit	subj_def
+مرات خالي ولدت بنت امبارح	ولدت	wallidit	subj_np
+وفجأة الكهربا قطعت	قطعت	ʔɑtɑʕet	subj_def
+لما الطيارة وصلت كانت الساعة تلاتة	وصلت	weslit	subj_lamma
+العربية عطلت في نص الطريق	عطلت	ʕɑttɑlit	subj_def
+هي بقالها سنة بتشتغل هناك ومتعرفتش على حد	ومتعرفتش	wumatʕarrafitʃ	topic
+ياسمين نجحت وجابت مجموع كبير	نجحت	niɡħet	subj_name
+بنت عمي سافرت كندا	سافرت	safrit	subj_np
+مراته طلبت الطلاق	طلبت	tɑlɑbit	subj_poss
+الممرضة دخلت الأوضة وقاست الضغط	دخلت	daxalit	subj_def
+البنت اللي شفتها امبارح اتصلت بيا	اتصلت	ʔittɑsɑlit	rel_main
+البنت اللي اتصلت امبارح كانت أختي	اتصلت	ʔittɑsɑlit	rel_subj
+البنت اللي شفتها امبارح كانت حلوة	شفتها	ʃuftaha	rel_obj
+الست اللي جت الصبح سابتلك ورقة	سابتلك	sabitlak	rel_main_unamb
+رجعت من الشغل بدري وقالتلي إنها تعبانة	رجعت	riɡʕet	next_coord
+كتبت الجواب وبعتهولي امبارح	كتبت	katabt	none
+حصلت مشكلة كبيرة في الشغل	حصلت	ħɑsɑlit	vs_intrans
+وصلت الرسالة امبارح بالليل	وصلت	weslit	vs_intrans
+وصلت البيت متأخر	وصلت	weselt	vs_place
+الامتحانات خلصت امبارح	خلصت	xɑllɑset	subj_pl

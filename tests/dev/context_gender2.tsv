@@ -1,0 +1,43 @@
+# sentence	target	expected (no stress)	cue -- second dev set, my own sentences
+إنتي فين؟ أنا مستنياكي من بدري	مستنياكي	mistannijjaːki	pron_inti
+انتي عارفة إن ده مش ذنبك	ذنبك	zanbik	pron_inti
+إنتي اللي قلتيلي كده	كده	kida	pron_inti
+شكلك مرهقة، روحي نامي شوية	شكلك	ʃaklik	agree_fem
+إنت متأكدة إن الميعاد بكرة؟ أنا هستناكي	متأكدة	mitʔakkida	agree_fem
+لو جعانة في أكل في التلاجة، كلي براحتك	براحتك	biraħtik	agree_fem
+ليه زعلانة؟ حد ضايقك؟	ضايقك	dɑjʔik	agree_fem
+إنت لسه صاحية؟ الساعة اتنين، روحي نامي	إنت	ʔinti	agree_fem
+مبسوطة في الشغل الجديد؟ ربنا يوفقك	يوفقك	jiwaffaʔik	agree_fem
+إنت جاهزة؟ العربية مستنياكي تحت	إنت	ʔinti	agree_fem
+يا نادية، تليفونك بيرن	تليفونك	tilifoːnik	voc_fem
+يا ست الكل، عاملة إيه؟ وحشتيني	ست	sitt	voc_fem
+إزيك يا دكتورة؟ عايز أسألك عن حاجة	أسألك	ʔasʔalik	voc_fem
+تعالي هنا يا بت، قلتلك ألف مرة	قلتلك	ʔultilik	voc_fem
+يا هانم، حضرتك نسيتي شنطتك	حضرتك	ħɑdritik	voc_fem
+يا طنط، مامتك كلمتني امبارح	مامتك	mamtik	voc_fem
+يا أمي، ربنا يخليكي ليا	ليا	lijja	voc_fem
+صباح الخير يا جميلة، نمتي كويس؟	نمتي	nimti	voc_fem
+يا شيماء، جوزك اتصل	جوزك	ɡoːzik	voc_fem
+يا بسنت، فين الشنطة بتاعتك؟	بتاعتك	bitaʕetik	voc_fem
+خلي بالك من نفسك يا حبيبتي	نفسك	nafsik	voc_fem
+إنت تعبان؟ خد بالك من نفسك	نفسك	nafsak	agree_masc
+إنت جاهز؟ أنا مستنيك تحت	مستنيك	mistanniːk	agree_masc
+شكلك زعلان، مالك يا صاحبي؟	شكلك	ʃaklak	agree_masc
+يا أستاذ، حضرتك محتاج حاجة؟	حضرتك	ħɑdritɑk	voc_masc
+يا كابتن، عربيتك راكنة غلط	عربيتك	ʕarabijjitak	voc_masc
+إنتَ قلت إيه؟	قلت	ʔult	pron_inta
+أنا قلتلك من الأول	قلتلك	ʔultilak	subj_1s
+ربنا يخليك	يخليك	jixalliːk	none
+عندك حق والله	عندك	ʕandak	none
+ممكن أشوف بطاقتك؟	بطاقتك	betɑqtɑk	none
+هي قالتلك إيه؟	قالتلك	ʔalitlak	subj_fem
+أختك اتصلت بيا امبارح	اتصلت	ʔittɑsɑlit	subj_fem
+مراتك كلمتني الصبح	كلمتني	kallimitni	subj_fem
+لما وصلت مامتك قعدنا نتكلم	وصلت	weslit	subj_fem
+البنت ضحكت وسابتني ومشيت	ضحكت	deħkit	subj_fem
+البنت ضحكت وسابتني ومشيت	ومشيت	wumiʃjit	topic
+إنت عملت الواجب ولا لأ؟	عملت	ʕamalt	subj_2ms
+إنتي عملت الواجب ولا لأ؟	عملت	ʕamalti	pron_inti
+إنتي نسيت المفتاح تاني؟	نسيت	nisiːti	pron_inti
+أنا نسيت المفتاح تاني	نسيت	nisiːt	subj_1s
+فاكرة لما روحنا إسكندرية؟ كانت أيام حلوة	فاكرة	fakra	agree_fem

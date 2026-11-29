@@ -115,9 +115,9 @@ def _cache_dir():
 
 
 # bump when _tags changes: the cached dump is keyed on it too
-_TAGS_VERSION = "tags-3"
+_TAGS_VERSION = "tags-4"
 # person / agreement tags of a spelling (a bitmask, true in EVERY reading)
-P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL, NPOSS, NOUN = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048
+P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL, NPOSS, NOUN, IMPMS = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096
 
 
 def _tags(feat):
@@ -134,6 +134,8 @@ def _tags(feat):
         m |= {"2fs": P2FS, "fs": P2FS}.get(f.person, 0)
         if f.person == "1s":
             m |= P1S
+        if f.tense == "imp" and f.person == "ms":
+            m |= IMPMS
         if bare:
             m |= {"3ms": P3MS, "2ms/3fs": P23}.get(f.person, 0)
             if f.person in ("1p", "2p", "3p") and f.tense == "impf":
@@ -190,15 +192,17 @@ class Lexicon:
 
     def _load_dump(self):
         cdir = _cache_dir()
-        path = os.path.join(cdir, f"tags-{self._dump_key()}.tsv.gz")
+        prefix = f"{_TAGS_VERSION}-"
+        path = os.path.join(cdir, f"{prefix}{self._dump_key()}.tsv.gz")
         if not os.path.exists(path):
             self._make_dump(path)
         if os.path.exists(path):
             self.source = "tree"
         else:
             try:
+                # a dump of the same tag version only (the bits differ between versions)
                 olds = sorted((os.path.join(cdir, n) for n in os.listdir(cdir)
-                               if n.startswith("tags-") and n.endswith(".tsv.gz")),
+                               if n.startswith(prefix) and n.endswith(".tsv.gz")),
                               key=os.path.getmtime, reverse=True)
             except OSError:
                 olds = []
@@ -266,7 +270,7 @@ class Lexicon:
             # keep the six newest dumps (the tree moves; old keys never come back)
             d = os.path.dirname(path)
             olds = sorted((os.path.join(d, n) for n in os.listdir(d)
-                           if n.startswith("tags-") and n.endswith(".tsv.gz")),
+                           if n.startswith("tags") and n.endswith(".tsv.gz")),
                           key=os.path.getmtime, reverse=True)
             for p in olds[6:]:
                 os.remove(p)

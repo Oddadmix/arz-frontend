@@ -1389,6 +1389,11 @@ def word_senses(seq, lex=None):
             out[i] = re.sub("kull$", "kul", ipa)
         elif w == "برد" and (pron_person(prev) in ("3ms",) or prev.startswith("ال") and (i < 2 or seq[i - 2][3] != c)):
             out[i] = re.sub("bard$", "birid", ipa)
+        elif w0 == "ضهر" and w != w0 and len(w) - len(w0) <= 3 and (
+                prev in _NOON_BEFORE or prev_num or nxt in _NOON_AFTER or prev.startswith("الساع")
+                or re.search("صل[يى]", prev)):
+            # بعد الضهر / صلاة الضهر / 3 الضهر: noon ḍuhr, not the back ḍahr
+            out[i] = re.sub(r"d([ɑa])hr", "dohr", ipa)     # (u next to the emphatic: o)
         elif w in ("حاجة", "حاجه") and prev == "يا":
             out[i] = re.sub("ħaːɡa$", "ħaɡɡa", ipa)
         elif w in ("بيه", "وبيه") and re.search("biːh$", ipa) and (prev in ("يا", "باشا") or
@@ -1408,6 +1413,11 @@ def word_senses(seq, lex=None):
     return out
 
 
+_NOON_BEFORE = frozenset("""
+بعد قبل صلاة صلاه لحد لغاية لغايه من وقت أذان اذان آذان النهارده النهاردة بكرة بكره امبارح إمبارح
+الساعة الساعه واحدة واحده اتنين تلاتة تلاته أربعة اربعة خمسة اتناشر حداشر
+""".split())
+_NOON_AFTER = frozenset("والعصر والمغرب كده بالظبط".split())
 _NUMBER_WORDS = frozenset("""
 خمسين عشرين تلاتين أربعين اربعين ستين سبعين تمانين تسعين واحد اتنين تلاتة أربعة خمسة ستة سبعة
 تمانية تسعة عشرة

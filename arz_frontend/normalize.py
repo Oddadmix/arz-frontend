@@ -666,6 +666,8 @@ def _loan(words, i):
         if not stem:
             continue
         for n, key in ((2, f"{stem} {nxt}" if nxt else None), (1, stem)):
+            if n == 1 and len(stem) <= 3 and prefix in ("ب", "ل", "ف"):
+                continue                # بنت is bint, not bi + نت; بروج, بشير are words
             if key and key in L.ARABIC_LOANS:
                 ipa = L.ARABIC_LOANS[key].split()
                 if prefix:

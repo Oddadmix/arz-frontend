@@ -373,5 +373,13 @@ ARABIC_LOANS = {
     "كاشير": "kaʃeːr", "شورت": "ʃort", "ستوديو": "studjo", "استوديو": "ʔistudjo", "راديو": "radjo",
     "بلاستيك": "blastik", "ريموت": "rimoːt", "تيشرت": "tiʃirt", "سويتشيرت": "switʃirt",
     "بيجامة": "biʒaːma", "بيجامه": "biʒaːma", "جيلي": "ʒiːli", "جاكوزي": "ʒakuːzi",
+    "لاب": "lab", "كافيتريا": "kafitirja", "كافتيريا": "kafitirja", "كونسيلر": "konsilar",
+    "فيسبا": "vespa", "بليزر": "blejzar", "سنترال": "sintraːl", "كوكاكولا": "kokakola",
+    "كوكا كولا": "koka kola", "بسكوت": "baskoːt", "آيس كريم": "ʔajs kriːm", "ايس كريم": "ʔajs kriːm",
+    "أيس كريم": "ʔajs kriːm", "كب كيك": "kab keːk", "كاب كيك": "kab keːk", "دونات": "donat",
+    "بانيه": "baneːh", "استربس": "stribs", "ستربس": "stribs", "ميكب": "mejkab", "ميكاب": "mejkab",
+    "ميك اب": "mejk ʔab", "روج": "ruːʒ", "كومباوند": "kombawnd", "كمباوند": "kombawnd",
+    "جاراج": "ɡaraːʒ", "اوفر": "ʔofar", "أوفر": "ʔofar", "كيتو": "kiːto", "بلوك": "blok",
+    "نت": "net",
 }
 

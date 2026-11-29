@@ -54,12 +54,16 @@ TYPE_HEADS = frozenset("""
 عربية عربيه أوضة اوضة ماكينة ماكينه مكنة مكنه آلة طيارة طياره تذكرة تذكره فاتورة فاتوره ورقة ورقه
 علبة علبه ازازة قزازة كباية كوباية طبقة وجبة وجبه أكلة اكلة لحمة لحمه سلطة سلطه صلصة صلصه ريحة
 ريحه نكهة نكهه شهادة شهاده مادة ماده نسخة نسخه محطة محطه قاعة قاعه
+بطولة بطوله ضربة ضربه جريمة جريمه طريقة طريقه بطريقة صفقة صفقه عينة عينه تأشيرة تاشيرة
+مقابلة مقابله شعبة شعبه سلسلة سلسله قناة إدارة ادارة سرعة سرعه عمولة فقرة فقره حلقة حلقه
+مكالمة مكالمه وظيفة وظيفه درجة درجه براءة لمدة بمدة بنسبة كورة كوره ماكينة ماكينه بقيادة
 """.split())
 _VERBISH = frozenset("استنى استني استنوا اقعد اقعدي نام نامي ارتاح ارتاحي اصبر اصبري خليك خليكي".split())
 # heads that take -it before a number (سنة 2020, صفحة 5, دقيقة 90)
 NUMBER_HEADS = frozenset("""
 سنة سنه صفحة صفحه حلقة حلقه دقيقة دقيقه غرفة أوضة اوضة شقة شقه عمارة عماره محطة بوابة قاعة
 نسخة مرحلة سورة آية اية مادة فقرة خطوة جولة الحلقة دفعة دفعه طبعة نمرة نمره
+لمدة بمدة بنسبة نسبة نسبه
 """.split())
 # fixed indefinite collocations: head -> partners (أوضة نوم, شنطة إيد, كلية طب)
 COLLOCATIONS = {
@@ -114,6 +118,12 @@ DEF_ADVERBS = frozenset("""
 """.split())
 
 
+_DAY_NAMES = frozenset("""
+السبت الحد الأحد الاحد الاتنين التلات الثلاثاء التلاتاء الأربع الاربع الأربعاء الاربعاء الخميس الجمعة الجمعه
+سبت حد أحد اتنين تلات أربع خميس جمعة جمعه
+""".split())
+
+
 def _bare(w):
     return _HARAKAT.sub("", w)
 
@@ -158,6 +168,41 @@ ORDINAL_ADJ = frozenset("""
 """.split())
 
 
+# words that follow a noun without being its genitive: adverbs, prepositional
+# pronouns, evaluatives, copulas (حلقة عندي, كورة أصلاً, حلقة تحفة, بطولة كنا)
+NOT_PARTNER = frozenset("""
+أصلا أصلاً اصلا اصلاً دلوقتي دلوقت هنا هناك مؤخرا مؤخرًا مؤخراً حوالي تقريبا تقريبًا تقريباً
+عندي عندك عنده عندها عندنا عندهم عندكم معايا معاك معاه معاها معانا معاهم معاكم منهم منه منها منك
+مني منا قدام قدامي قدامك ورايا جنبي تحفة زفت رائعة رايعة رهيبة جامدة إلا الا كنا كان كانت كانوا
+محدش مافيش مفيش مافيهاش فيها فيه فيهم إننا إنه إنها إنهم انه انها اننا لسه خالص أوي اوي قوي جدا جدًا
+كده كدا بقى برضه برضو كمان تاني ليه ليها ليهم لينا ليا ليك
+""".split())
+
+
+_ELATIVES = frozenset("""
+أحسن احسن أهم اهم أعلى اعلى أقل اقل أكتر اكتر أكبر اكبر أصغر اصغر أسوأ اسوأ أسوء أوسخ أجمل اجمل أحلى احلى
+أغلى اغلى أرخص ارخص أسرع اسرع أقوى اقوى أضعف اضعف أطول اطول أقصر اقصر أبعد ابعد أقرب اقرب أنضف أوضح اوضح
+أسهل اسهل أصعب اصعب أخطر اخطر أذكى أشطر أفضل افضل أقدم اقدم أحدث احدث أتقل أخف أوحش اوحش أجدد
+""".split())
+
+
+def _bad_partner(n, lex):
+    """n cannot be the genitive of a head: an adverb / pronoun word, an
+    elative (أحسن أهم أعلى), a verb form other than the bare 3ms (which is
+    its own verbal noun: قصة شعر, ماكينة طحن)."""
+    from .gender import _VERB_TAGS
+    from .lexicon import P3MS
+    if n in NOT_PARTNER or n in _ELATIVES:
+        return True
+    if re.search("[ةه]$", n):
+        return False                # (حتة حنية: a ة-noun, whatever its letters)
+    if lex is not None and lex.is_ambiguous(n) and lex.voice_is_other(n):
+        return False                # حصة عربي: the voice's word is the adjective
+    if lex is not None and lex.tag(n) & (_VERB_TAGS & ~P3MS):
+        return True
+    return verb_person(n, lex) not in (None, "3ms")
+
+
 def construct_state(units, lex=None):
     """Rule 2 on one clause, in place."""
     from .lexicon import NPOSS, NOUN
@@ -196,6 +241,9 @@ def construct_state(units, lex=None):
         elif n in ("الساعة", "الساعه") and (i + 2 < len(units) and units[i + 2].numeric
                                             or nn in DEF_ADVERBS):
             ok = False                  # حصة الساعة 3: a time adverbial, no partner
+        elif n in ("يوم", "ليلة", "ليله", "صباح", "بكرة", "بكره", "امبارح", "إمبارح") and (
+                not nn or nn in DEF_ADVERBS or nn in _DAY_NAMES or n not in ("يوم", "ليلة", "ليله", "صباح")):
+            ok = False                  # عزومة يوم الخميس, حفلة بكرة: a time adverbial
         elif n.startswith("ال") and n not in DEF_ADVERBS:
             # an adjective head only in the fixed adjectival constructs
             # (قليلة الأدب, طويلة الإيد)
@@ -208,7 +256,7 @@ def construct_state(units, lex=None):
             ok = True                   # صورة بنتي, شقة صاحبي
         elif w0 in PARTNERS:
             ok = n not in FUNCTION and len(n) >= 2 and not n.startswith(("و", "ف")) \
-                and not _is_adjective(n, lex)
+                and not _is_adjective(n, lex) and not _bad_partner(n, lex)
         elif w0 in TYPE_HEADS:
             # حصة رسم, تورتة شوكولاتة, هدية عيد ميلاد: a head naming a kind of
             # thing before a bare noun that is not an adjective or a verb
@@ -219,7 +267,7 @@ def construct_state(units, lex=None):
                 and not re.search("(?:ية|يه|ين)$", n) and verb_person(n, lex) in (None, "3ms") \
                 and not (lex is not None and lex.is_ambiguous(n) and not lex.voice_is_other(n)
                          and (lex.default_kind(n) or ("",))[0] in ("perf", "impf", "imp")) \
-                and n not in DEF_ADVERBS
+                and n not in DEF_ADVERBS and not _bad_partner(n, lex)
         else:
             ok = False
         if ok:

@@ -315,6 +315,10 @@ def elide_article(units, placement="host"):
         if not (w.startswith("ال") or (u.fixed and u.prefix == "ال")):
             continue
         if not _VOWEL_END.search(prev.ipa[-1]):
+            # after a consonant the article keeps its vowel but, inside the
+            # phrase, not the glottal of its hamzat al-waṣl (min ilbeːt)
+            if placement != "off" and re.match(r"^ʔ[ie]", u.ipa[0]):
+                u.ipa[0] = u.ipa[0][1:]
             continue
         m = _ARTICLE.match(u.ipa[0])
         if not m or not m.group(3):

@@ -231,6 +231,10 @@ class TestPostprocess(unittest.TestCase):
         self.assertEqual(shorten_vcc("xɑːss"), "xɑːs")      # final geminate: degeminate
         self.assertEqual(shorten_vcc("ʃaːjif"), "ʃaːjif")
 
+    def test_break_ccc_clitic_vowel(self):
+        self.assertEqual(break_ccc("makatabthuːʃ"), "makatabtuhuːʃ")
+        self.assertEqual(break_ccc("katabtha"), "katabtaha")
+
     def test_break_ccc(self):
         self.assertEqual(break_ccc("ʔultʃ"), "ʔultiʃ")
         self.assertEqual(break_ccc("nafskum"), "nafsukum")
@@ -568,8 +572,8 @@ class TestLatin(PinCase):
     def test_brands(self):
         self.check([
             ("WhatsApp", "wˈatsab"), ("WiFi", "wajfˈaːj"), ("iPhone", "ʔajfˈoːn"),
-            ("Vodafone", "fodafˈoːn"), ("Orange", "ʔorˈandʒ"), ("Etisalat", "ʔitisalˈaːt"),
-            ("e&", "ʔˈiː ʔˈand"), ("Instagram", "ʔinstaɡrˈaːm"), ("Facebook", "fˈesbuk"),
+            ("Vodafone", "fodafˈoːn"), ("Orange", "ʔorˈanʒ"), ("Etisalat", "ʔitisalˈaːt"),
+            ("e&", "ʔˈiː ʔˈand"), ("Instagram", "ʔinstaɡrˈaːm"), ("Facebook", "fˈeːsbuk"),
             ("YouTube", "jutjˈuːb"), ("Google", "ɡˈuːɡil"), ("Uber", "ʔˈuːbar"),
             ("Netflix", "netflˈiks"), ("OK", "ʔˈokeː"),
         ])
@@ -577,7 +581,7 @@ class TestLatin(PinCase):
     def test_acronyms_spelled(self):
         self.check([
             ("VIP", "fˈiː ʔˈaj bˈiː"), ("PDF", "bˈiː dˈiː ʔˈif"),
-            ("CR7", "sˈiː ʔˈaːr sˈifin"), ("4G", "fˈoːr dʒˈiː"), ("ABC", "ʔˈeː bˈiː sˈiː"),
+            ("CR7", "sˈiː ʔˈaːr sˈifin"), ("4G", "fˈoːr ʒˈiː"), ("ABC", "ʔˈeː bˈiː sˈiː"),
         ])
 
     def test_fallback_mapper(self):
@@ -592,7 +596,7 @@ class TestLatin(PinCase):
 
     def test_email_url(self):
         self.check([
-            ("ahmed@gmail.com", "ʔˈaħmad ʔˈat dʒimˈeːl dˈot kˈom"),
+            ("ahmed@gmail.com", "ʔˈaħmad ʔˈat ʒimˈeːl dˈot kˈom"),
             ("www.google.com", "dablˈiju dablˈiju dablˈiju dˈot ɡˈuːɡil dˈot kˈom"),
         ])
 
@@ -604,7 +608,7 @@ class TestLatin(PinCase):
     def test_arabic_script_loans(self):
         self.check([
             ("كود", "kˈoːd"), ("الواي فاي", "ʔilwajfˈaːj"), ("اللابتوب", "ʔillˈabtob"),
-            ("الباسورد", "ʔilbasswˈord"), ("في الميتنج", "fˈi lmiːtˈinɡ"),
+            ("الباسورد", "ʔilbasswˈoːrd"), ("في الميتنج", "fˈi lmiːtˈinɡ"),
             ("واتساب", "wˈatsab"),
         ])
 
@@ -667,6 +671,11 @@ class TestSandhi(PinCase):
             ("علبة مناديل", "ʕˈolbit manadˈiːl"),
             ("صفحة 5", "sˈɑfħet xˈamsa"),
         ])
+
+    def test_construct_type_heads(self):
+        self.check([("عندي حصة رسم", "ʕˈandi ħˈesset rˈasam"), ("حصة عربي", "ħˈesset ʕˈarabi"),
+                    ("عندنا عزومة الخميس", "ʕandˈina ʕozˈuːma lxamˈiːs"),       # a day name: no -it
+                    ("استنى شوية الأكل يخلص", "ʔistˈanna ʃwˈajja lʔˈakl jixˈɑllɑs")])   # adverbial شوية
 
     def test_construct_not_before_adjective(self):
         self.check([

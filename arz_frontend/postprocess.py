@@ -121,7 +121,8 @@ def _is_cons(ch: str) -> bool:
 
 def shorten_vcc(w: str) -> str:
     """Step 8: a long vowel before two consonants shortens (بتاعهم bitaʕhum,
-    مكانها makanha, مادة madda, ساعتين saʕteːn). Word-finally a long vowel
+    مكانها makanha, مادة madda, ساعتين saʕteːn) -- not the mid eː / oː, which
+    Cairene keeps in the closed syllable (كيسها keːsha, زوقها zoːʔha). Word-finally a long vowel
     before a geminate keeps its length and the geminate goes (خاص xɑːs)."""
     out = []
     i, n = 0, len(w)
@@ -138,6 +139,10 @@ def shorten_vcc(w: str) -> str:
                 if j == len(rest) and len(cons) == 2 and cons[0] == cons[1]:
                     out.append(ch + "ː" + cons[0])
                     i = n
+                    continue
+                if ch in "eo" and cons[0] != cons[1]:
+                    out.append(ch + "ː")          # كيسها keːsha, زوقها zoːʔha: eː/oː stay
+                    i += 2
                     continue
                 out.append(ch)
                 i += 2
@@ -162,7 +167,10 @@ def break_ccc(w: str) -> str:
             continue
         run.append(k)
         if len(run) == 3:
-            v = "u" if w[run[2]:].startswith(("hum", "kum")) else "i"
+            rest = w[run[2]:]
+            # the repair vowel before a clitic: u before -hu/-hum/-kum
+            # (makatabtuhuːʃ, nafsukum), a before -ha (katabtaha), else i
+            v = "u" if rest.startswith(("hu", "kum")) else "a" if rest.startswith("ha") else "i"
             return break_ccc(w[:run[2]] + v + w[run[2]:])
     return w
 

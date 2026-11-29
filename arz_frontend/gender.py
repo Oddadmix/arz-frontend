@@ -196,6 +196,7 @@ _CLAUSE_OPEN = frozenset("""
 يعني حتى حتي كأن كإن ولكن أما اما بينما لحد لغاية لغايه ده دي
 """.split())
 _REL = frozenset("اللي اللى الي إللي".split())
+_QUANT_PRON = frozenset("كلها كلهم كله كلنا الاتنين التلاتة".split())
 # definite adverbials of time / place opening a clause (الصبح صحيت بدري)
 _DEF_TIME = frozenset("""
 النهارده النهاردة الصبح الضهر العصر المغرب الليلة الليله السنة السنه الأسبوع الاسبوع الشهر
@@ -570,6 +571,18 @@ def _is_2fs_form(w, lex=None):
     return False
 
 
+# verbs of seeing / finding / leaving whose ـك object can carry a predicate
+# (شافتك مرهقة, لقيتك تعبانة, سبتك نايمة)
+_PRED_VERB = re.compile("^(?:و|ف)?(?:ما|م)?(?:ب|ه)?(?:شاف|شوف|شف|لقي|لاقي|لقا|لقت|ساب|سيب|سب|خلي|خلت|حس|سمع|"
+                        "يشوف|تشوف|يلاقي|تلاقي|نشوف|أشوف|اشوف|ألاقي|الاقي)[\u0621-\u064A]*ك$")
+
+
+def _is_verb_k(w, lex=None):
+    """A verb of seeing / finding / leaving + the ـك object, whose predicate
+    describes the addressee (not عربيتك جديدة: the adjective is the car's)."""
+    return bool(_PRED_VERB.match(w))
+
+
 def addressee_cues(words, lex=None, qmarks=None):
     """(feminine score, masculine score) for one text (bare words, a pause
     is ``_PAUSE``; ``qmarks``: {index of a pause: True when it is a ؟})."""
@@ -636,6 +649,10 @@ def addressee_cues(words, lex=None, qmarks=None):
                     fem += wt
                 else:
                     masc += wt
+        # شافتك مرهقة / لقيتك تعبانة: a feminine predicate of the ـك object
+        if prev and prev.endswith("ك") and is_k_suffix(prev) and _is_fem_adj(w, lex) \
+                and w not in FEMALE_NAMES and not w.startswith("ال") and _is_verb_k(prev, lex):
+            fem += 1                    # (not عربيتك جديدة: there the adjective is the car's)
         t = _voc_target(words, i)
         if t:
             tb = re.sub(r"^ال", "", t)
@@ -855,6 +872,16 @@ def plan(seq, addressee, lex=None):
     def same_clause(j, i):
         return 0 <= j < n and clause_of[j] == clause_of[i]
 
+    def _mods(j, i):
+        """How many modifiers stand between a noun at j and the verb at i
+        (الأسعار كلها زادت, الشركات الكبيرة أعلنت): a definite adjective,
+        كل+pronoun, a demonstrative."""
+        k = j + 1
+        while k < i and (words[k] in _QUANT_PRON or words[k] in _DEMONSTRATIVE
+                         or words[k].startswith("ال") and _is_fem_adj(words[k][2:], lex)):
+            k += 1
+        return (i - j - 1) if k == i else -99
+
     def subject_before(i):
         """Person of the subject right before word i (pronoun / noun)."""
         j = i - 1
@@ -895,7 +922,7 @@ def plan(seq, addressee, lex=None):
             # الأسعار زادت, الأخبار انتشرت: a definite noun opening the clause
             # before a bare ت-perfect is its subject (a masculine one would take
             # the bare 3ms; a fronted object would leave a clitic on the verb)
-            if opens and j == i - 1 and w.startswith("ال") and len(w) > 4 and words[i].endswith("ت") \
+            if opens and j == i - 1 - _mods(j, i) and w.startswith("ال") and len(w) > 4 and words[i].endswith("ت") \
                     and w not in _DEF_TIME and not _is_fem_adj(w[2:], lex) and w not in _HUMAN_PL:
                 return "3fs"
             if verb_person(w, lex) or (seq[j][2] is not None and is_t_target(w, seq[j][2], lex)):
@@ -964,6 +991,12 @@ def plan(seq, addressee, lex=None):
             if steps == 0 and lemma(words[i]) in NEWS_VERBS and w.startswith("ال") and len(w) > 4 and (
                     re.search("[ةه]$", w) or w.endswith("ات")) and not _is_fem_adj(w[2:], lex):
                 return "3fs"              # أصدرت النقابة بيان, أعلنت الشركة
+            # a construct subject: أطلقت إدارة الموقع, تراجعت مبيعات الشركة
+            nx = words[j + 1] if same_clause(j + 1, i) else ""
+            if steps == 0 and (lemma(words[i]) in NEWS_VERBS or lemma(words[i]) in CHANGE_VERBS) \
+                    and not w.startswith("ال") and re.search("(?:[ةه]|ات)$", w) and len(w) > 3 \
+                    and nx.startswith("ال") and not _is_fem_adj(w, lex) and w not in _TIME_NOUNS:
+                return "3fs"
             if _is_masc_subject(w):
                 return "3ms"
             if w in _ADVERBS:
@@ -1087,6 +1120,9 @@ def plan(seq, addressee, lex=None):
     return out
 
 
+# impersonal / intransitive perfects that open a clause with their subject
+# after them: never an order (تم الدفع tamm, حصل خير, فات الوقت)
+_IMPERSONAL = frozenset("تم وتم فتم حصل جه جا فات عدى بقى كان صار مر ومر".split())
 # words after which a clause-initial verb is still an order (يلا اقفل, طب شد)
 _IMP_OPENERS = frozenset("""
 و ف يلا يللا ياللا يالا طب طيب بس خلاص وبعدين بعدين ثم معلش لو سمحت سمحتي فضلك فضلكم بقى
@@ -1132,7 +1168,7 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
                 out[i].form = "imp"             # فكر كويس يا ابني
             continue
         opening = not prev or prev in _IMP_OPENERS
-        if not opening or pron_person(nxt) or nxt in _REL:
+        if not opening or pron_person(nxt) or nxt in _REL or w in _IMPERSONAL:
             continue
         if addressed or k_words or nxt in _IMP_AFTER or (i + 2 < n and words[i + 2] in _IMP_AFTER):
             out[i].form = "imp"
@@ -1160,3 +1196,68 @@ def apply(clauses, addressee, lex=None):
         if (addressee == "f" and not raw.endswith("كَ") or raw.endswith("كِ")) and is_k_suffix(w):
             new = fem_k(new)
         u.ipa = [new]
+
+
+# ── word senses from the sentence (one spelling, two common words) ─────────
+_WATER_BEFORE = frozenset("""
+كوباية كوبايه كباية كبايه ازازة إزازة قزازة زجاجة شوية شويه بق جردل حلة كاس اشرب اشربي اشربوا
+شرب شربت بشرب هشرب نشرب تشرب بتشرب هتشرب سخن سخني غلي اغلي حط حطي ضيف ضيفي صب صبي قطرة نقطة
+""".split())
+_WATER_AFTER = frozenset("""
+ساقعة ساقعه سخنة سخنه معدنية معدنيه نضيفة نضيفه فاترة فاتره باردة بارده مغلية مغليه ورد
+الحنفية الحنفيه البحر
+""".split())
+_COUNTED = frozenset("""
+جنيه جنية دولار ريال يورو سنة سنه مرة مره واحد واحدة كيلو متر لتر جرام شخص نفر يوم ألف الف
+مليون طالب دقيقة دقيقه ساعة ساعه سؤال صفحة صفحه كتاب فرد عربية واحده
+""".split())
+_HEAT_CTX = frozenset("الجو الدنيا الطقس فيه من ده موت".split())
+_HEAT_AFTER = frozenset("أوي اوي جدا جداً نار شديد النهارده النهاردة موت".split())
+_PIGEON_CTX = frozenset("محشي محشى مشوي مشوى زغاليل زغلول جوز زوج برج طبق صينية فريك".split())
+_EAT_AFTER = frozenset("يا بسرعة بسرعه كويس شوية شويه لقمة لقمه".split())
+
+
+def word_senses(seq, lex=None):
+    """{index: ipa} for the words whose common reading the sentence decides:
+    مية water (majja) or hundred (mijja); حمام bathroom (ħammaːm, the
+    voice's default is the pigeons ħamaːm); حر heat (ħarr) or free (ħurr);
+    كل eat! (kul) or all (kull); برد it got cold (birid) or the cold
+    (bard); يا حاجة (ħagga, the pilgrim woman, not ħaːga "thing")."""
+    words = [x[0] for x in seq]
+    out = {}
+    n = len(words)
+    for i, (w, raw, ipa, c) in enumerate(seq):
+        if not ipa:
+            continue
+        prev = words[i - 1] if i and seq[i - 1][3] == c else ""
+        nxt = words[i + 1] if i + 1 < n and seq[i + 1][3] == c else ""
+        prev_num = i and seq[i - 1][2] is None and seq[i - 1][3] == c   # a number slot
+        w0 = re.sub("^(?:و|ف|ب|ل)?(?:ال|لل)?", "", w)
+        if w0 in ("مية", "ميه") and len(w) - len(w0) <= 3:
+            hundred = prev_num or nxt in _COUNTED or re.match("^و", nxt) and nxt[1:] in _NUMBER_WORDS \
+                or (w.startswith(("ال",)) and prev == "في" and i > 1 and seq[i - 2][2] is None)
+            water = prev in _WATER_BEFORE or nxt in _WATER_AFTER or \
+                (w != w0 and not hundred)        # المية, بالمية: the water, unless a percentage
+            if hundred:
+                out[i] = re.sub("m[ae]jja", "mijja", ipa)
+            elif water:
+                out[i] = re.sub("m[ie]jja", "majja", ipa)
+        elif w0 in ("حمام",) or re.match("^حمام(?:ي|ك|ه|ها|هم|نا|كم)$", w0):
+            if not (nxt in _PIGEON_CTX or prev in _PIGEON_CTX):
+                out[i] = re.sub("ħ([aɑ])m([aɑ])", r"ħ\1mm\2", ipa, count=1) if "ħamm" not in ipa else ipa
+        elif w0 in ("حر",):
+            if w != w0 or prev in _HEAT_CTX or nxt in _HEAT_AFTER:
+                out[i] = re.sub("ħ[uo]rr", "ħarr", ipa)
+        elif w == "كل" and nxt in _EAT_AFTER and (not prev or prev in ("يلا", "طب", "و", "بس")):
+            out[i] = re.sub("kull$", "kul", ipa)
+        elif w == "برد" and (pron_person(prev) in ("3ms",) or prev.startswith("ال") and (i < 2 or seq[i - 2][3] != c)):
+            out[i] = re.sub("bard$", "birid", ipa)
+        elif w in ("حاجة", "حاجه") and prev == "يا":
+            out[i] = re.sub("ħaːɡa$", "ħaɡɡa", ipa)
+    return out
+
+
+_NUMBER_WORDS = frozenset("""
+خمسين عشرين تلاتين أربعين اربعين ستين سبعين تمانين تسعين واحد اتنين تلاتة أربعة خمسة ستة سبعة
+تمانية تسعة عشرة
+""".split())

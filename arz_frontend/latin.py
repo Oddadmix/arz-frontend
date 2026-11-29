@@ -27,21 +27,21 @@ import re
 # Egyptian pronunciations. A value may hold several words ("vodafone cash").
 LOANS = {
     # telecom / payment
-    "vodafone": "fodafoːn", "orange": "ʔorandʒ", "etisalat": "ʔitisalaːt",
+    "vodafone": "fodafoːn", "orange": "ʔoranʒ", "etisalat": "ʔitisalaːt",
     "e&": "ʔiː ʔand", "we": "wiː", "fawry": "fawri", "instapay": "ʔinstabaj",
     "paypal": "bajbal", "visa": "fiːza", "mastercard": "mastarkard",
     "meeza": "miːza", "cash": "kaːʃ", "wallet": "walit", "valu": "faljuː",
     # apps / internet
     "whatsapp": "watsab", "whatsup": "watsab", "wifi": "wajfaːj", "wi-fi": "wajfaːj",
     "instagram": "ʔinstaɡraːm", "insta": "ʔinsta", "facebook": "feːsbuk",
-    "fb": "feːsbuk", "youtube": "jutjuːb", "google": "ɡuːɡil", "gmail": "dʒiːmeːl",
+    "fb": "feːsbuk", "youtube": "jutjuːb", "google": "ɡuːɡil", "gmail": "ʒiːmeːl",
     "tiktok": "tiktok", "twitter": "twittar", "telegram": "tiliɡraːm",
-    "snapchat": "snabtʃat", "snap": "snab", "messenger": "masindʒar",
+    "snapchat": "snabtʃat", "snap": "snab", "messenger": "masinʒar",
     "linkedin": "linkidin", "zoom": "zuːm", "teams": "tiːmz", "skype": "skaːjb",
     "netflix": "netfliks", "spotify": "sbotifaj", "shahid": "ʃaːhid",
     "watchit": "wotʃit", "uber": "ʔuːbar", "careem": "kariːm", "indrive": "ʔindraːjf",
     "talabat": "talabaːt", "amazon": "ʔamazoːn", "jumia": "ʒumja", "noon": "nuːn",
-    "chatgpt": "tʃat dʒiː biː tiː", "gpt": "dʒiː biː tiː", "chrome": "kroːm",
+    "chatgpt": "tʃat ʒiː biː tiː", "gpt": "ʒiː biː tiː", "chrome": "kroːm", "java": "ʒaːva", "javascript": "ʒaːva skribt",
     "safari": "safari", "windows": "windoz", "android": "ʔandrojd", "ios": "ʔaj ʔoː ʔis",
     "email": "ʔiːmeːl", "e-mail": "ʔiːmeːl", "mail": "meːl", "online": "ʔonlaːjn",
     "offline": "ʔoflaːjn", "website": "websaːjt", "internet": "ʔintirnit",
@@ -53,7 +53,7 @@ LOANS = {
     "bus": "baːs", "metro": "mitro", "cafe": "kafeː", "restaurant": "restoraːn",
     "reels": "riːlz", "reel": "riːl", "podcast": "bodkast", "episode": "ʔibizod",
     "season": "siːzon", "series": "sirjas", "movie": "muːfi", "song": "sonɡ",
-    "party": "barti", "event": "ʔivent", "wow": "waw", "omg": "ʔoː ʔim dʒiː",
+    "party": "barti", "event": "ʔivent", "wow": "waw", "omg": "ʔoː ʔim ʒiː",
     "lol": "lol", "btw": "biː tiː dabliju", "asap": "ʔeːsab", "via": "faja",
     "sure": "ʃuːr", "really": "rijli", "welcome": "welkam", "thank you": "sank juː",
     "good luck": "ɡud lak", "happy birthday": "habbi birsdeː", "air fryer": "ʔer frajar",
@@ -68,7 +68,7 @@ LOANS = {
     "password": "basswoːrd", "username": "juːzarneːm", "code": "koːd",
     "login": "loɡin", "update": "ʔabdeːt", "download": "dawnloːd", "upload": "ʔabloːd",
     "screen": "skriːn", "screenshot": "skriːnʃot", "mobile": "mobaːjl",
-    "laptop": "labtob", "tablet": "tablit", "charger": "tʃardʒar",
+    "laptop": "labtob", "tablet": "tablit", "charger": "tʃarʒar",
     # devices / brands
     "iphone": "ʔajfoːn", "ipad": "ʔajbad", "airpods": "ʔeːrbodz", "apple": "ʔabl",
     "samsung": "samsonɡ", "galaxy": "ɡalaksi", "huawei": "hawaːwi", "xiaomi": "ʃawmi",
@@ -85,13 +85,13 @@ LOANS = {
     "bye": "baːj", "thanks": "sanks", "thank": "sank", "thx": "sanks",
     "sorry": "sori", "please": "bliːz", "plz": "bliːz", "yes": "jes", "no": "noː",
     "nice": "naːjs", "cool": "kuːl", "baby": "beːbi", "weekend": "wiːkend",
-    "shopping": "ʃobinɡ", "team": "tiːm", "project": "brodʒikt", "deadline": "dedlaːjn",
-    "feedback": "fiːdbak", "meeting": "miːtinɡ", "manager": "manidʒar", "boss": "bos",
+    "shopping": "ʃobinɡ", "team": "tiːm", "project": "broʒikt", "deadline": "dedlaːjn",
+    "feedback": "fiːdbak", "meeting": "miːtinɡ", "manager": "maniʒar", "boss": "bos",
     "office": "ʔofis", "sale": "seːl", "offer": "ʔofar", "free": "friː",
     "premium": "brimjam", "plus": "blas", "pro": "broː", "max": "maks", "mini": "mini",
     "ultra": "ʔultra", "smart": "smart", "delivery": "diliferi", "order": "ʔordar",
     "menu": "minju", "pizza": "biːtza", "burger": "barɡar", "coffee": "kofi",
-    "latte": "latteː", "mall": "moːl", "compound": "kombawnd", "gym": "dʒim",
+    "latte": "latteː", "mall": "moːl", "compound": "kombawnd", "gym": "ʒim",
     "match": "matʃ", "goal": "ɡoːl", "penalty": "bilanti", "var": "faːr",
     "the": "za", "and": "ʔand", "of": "ʔof", "is": "ʔiz", "my": "maːj",
     "you": "juː", "love": "laf", "i": "ʔaj", "me": "miː", "to": "tuː",
@@ -103,8 +103,8 @@ LOANS = {
     "marketing": "markitinɡ", "business": "biznis", "startup": "startab",
     "cv": "siː fiː", "hr": "ʔitʃ ʔaːr", "ceo": "siː ʔiː ʔoː", "it": "ʔaj tiː",
     "ai": "ʔeː ʔaj", "otp": "ʔoː tiː biː", "pin": "bin", "sms": "ʔis ʔim ʔis",
-    "usb": "juː ʔis biː", "gps": "dʒiː biː ʔis", "atm": "ʔeː tiː ʔim",
-    "tv": "tiː fiː", "dj": "diː dʒeː", "vip": "fiː ʔaj biː", "pdf": "biː diː ʔif",
+    "usb": "juː ʔis biː", "gps": "ʒiː biː ʔis", "atm": "ʔeː tiː ʔim",
+    "tv": "tiː fiː", "dj": "diː ʒeː", "vip": "fiː ʔaj biː", "pdf": "biː diː ʔif",
     "covid": "koːfid", "corona": "korona", "fifa": "fiːfa", "uefa": "jowifa",
     "nasa": "naːsa", "nba": "ʔin biː ʔeː",
     "computer": "kombjutar", "laptop": "labtob", "mobile phone": "mobaːjl",
@@ -114,7 +114,7 @@ LOANS = {
     "mostafa": "mustafa", "mustafa": "mustafa", "youssef": "juːsif", "yousef": "juːsif",
     "hassan": "ħasan", "hussein": "ħusseːn", "khaled": "xaːlid", "karim": "kariːm",
     "sara": "saːra", "sarah": "saːra", "mona": "muna", "nour": "nuːr", "mariam": "marjam",
-    "salma": "salma", "fatma": "fatma", "aya": "ʔaːja", "egypt": "ʔiːdʒibt", "cairo": "kajro",
+    "salma": "salma", "fatma": "fatma", "aya": "ʔaːja", "egypt": "ʔiːʒibt", "cairo": "kajro",
     # currencies and units, when written out in Latin
     "egp": "ɡineːh", "le": "ɡineːh", "l.e": "ɡineːh", "usd": "dulaːr",
     "dollar": "dulaːr", "dollars": "dulaːr", "euro": "jiːro", "eur": "jiːro",
@@ -125,7 +125,7 @@ LOANS = {
 # English letter names as Egyptians say them.
 LETTER_NAMES = {
     "a": "ʔeː", "b": "biː", "c": "siː", "d": "diː", "e": "ʔiː", "f": "ʔif",
-    "g": "dʒiː", "h": "ʔitʃ", "i": "ʔaj", "j": "dʒeː", "k": "keː", "l": "ʔil",
+    "g": "ʒiː", "h": "ʔitʃ", "i": "ʔaj", "j": "ʒeː", "k": "keː", "l": "ʔil",
     "m": "ʔim", "n": "ʔin", "o": "ʔoː", "p": "biː", "q": "kjuː", "r": "ʔaːr",
     "s": "ʔis", "t": "tiː", "u": "juː", "v": "fiː", "w": "dabliju", "x": "ʔiks",
     "y": "waːj", "z": "zid",
@@ -138,7 +138,7 @@ _VOW = "aeiouy"
 # Longest match first. Values are IPA in the TTS inventory.
 _GRAPHEMES = [
     ("tion", "ʃin"), ("sion", "ʒin"), ("ture", "tʃar"), ("eigh", "eː"),
-    ("ough", "of"), ("augh", "oː"), ("igh", "aj"), ("tch", "tʃ"), ("dge", "dʒ"),
+    ("ough", "of"), ("augh", "oː"), ("igh", "aj"), ("tch", "tʃ"), ("dge", "ʒ"),
     ("sch", "sk"), ("sh", "ʃ"), ("ch", "tʃ"), ("th", "s"), ("ph", "f"),
     ("gh", "ɡ"), ("ck", "k"), ("qu", "kw"), ("wh", "w"), ("wr", "r"),
     ("oo", "uː"), ("ee", "iː"), ("ea", "iː"), ("ie", "iː"), ("ei", "eː"),
@@ -147,7 +147,7 @@ _GRAPHEMES = [
     ("ue", "uː"), ("ui", "uː"), ("ng", "nɡ"), ("x", "ks"),
 ]
 _SINGLE = {"a": "a", "b": "b", "d": "d", "e": "e", "f": "f", "h": "h", "i": "i",
-           "j": "dʒ", "k": "k", "l": "l", "m": "m", "n": "n", "o": "o", "p": "b",
+           "j": "ʒ", "k": "k", "l": "l", "m": "m", "n": "n", "o": "o", "p": "b",
            "q": "k", "r": "r", "s": "s", "t": "t", "u": "u", "v": "f", "w": "w",
            "z": "z"}
 _HARD_G = ("get", "give", "girl", "gift", "gear", "geek", "begin", "target", "tiger")
@@ -171,8 +171,8 @@ def english_to_ipa(word: str) -> str:
     m = _magic_e(w)
     if m:
         head, vowel, cons = m
-        cons_ipa = {"c": "s", "g": "dʒ", "s": "s", "x": "ks", "v": "f", "p": "b",
-                    "j": "dʒ", "q": "k"}.get(cons, _SINGLE.get(cons, cons))
+        cons_ipa = {"c": "s", "g": "ʒ", "s": "s", "x": "ks", "v": "f", "p": "b",
+                    "j": "ʒ", "q": "k"}.get(cons, _SINGLE.get(cons, cons))
         w, tail = head, vowel + cons_ipa
     elif len(w) > 3 and w.endswith("e") and w[-2] not in _VOW:
         w = w[:-1]                                   # silent final e
@@ -195,7 +195,7 @@ def english_to_ipa(word: str) -> str:
             if ch == "c":
                 out.append("s" if nxt in "eiy" else "k")
             elif ch == "g":
-                out.append("dʒ" if nxt in "eiy" and w not in _HARD_G else "ɡ")
+                out.append("ʒ" if nxt in "eiy" and w not in _HARD_G else "ɡ")
             elif ch == "y":
                 out.append("j" if i == 0 or nxt in _VOW else "i")
             elif ch == "u" and i == 0 and nxt and nxt not in _VOW:
@@ -303,12 +303,12 @@ ARABIC_LOANS = {
     "براند": "brand", "زووم": "zuːm", "تيمز": "tiːmz", "لوجين": "loɡin",
     "تشات": "tʃat", "شات": "ʃat", "اوردر": "ʔordar", "أوردر": "ʔordar",
     "ديليفري": "diliferi", "دليفري": "diliferi", "فودافون": "fodafoːn",
-    "اورانج": "ʔorandʒ", "أورانج": "ʔorandʒ", "انترنت": "ʔintirnit", "إنترنت": "ʔintirnit",
+    "اورانج": "ʔoranʒ", "أورانج": "ʔoranʒ", "انترنت": "ʔintirnit", "إنترنت": "ʔintirnit",
     "راوتر": "rawtar", "بلوتوث": "bluːtuːs", "سوشيال ميديا": "soːʃjal midja",
     "سوشيال": "soːʃjal", "ميديا": "midja", "تريند": "trend", "كونتنت": "kontent",
     "كمبيوتر": "kombjutar", "كومبيوتر": "kombjutar", "تابلت": "tablit",
     "سوبر ماركت": "subarmarkit", "سوبرماركت": "subarmarkit", "ماركت": "markit",
-    "ميسدج": "mesidʒ", "مسدج": "mesidʒ", "ماسدج": "mesidʒ", "سيلفي": "selfi",
+    "ميسدج": "mesiʒ", "مسدج": "mesiʒ", "ماسدج": "mesiʒ", "سيلفي": "selfi",
     "بروفايل": "brofaːjl", "لايف": "laːjf", "فولو": "follo", "فولورز": "followarz",
     # round 2: everyday loans the voice reads by its Arabic rules
     "أكاونت": "ʔakawnt", "اكاونت": "ʔakawnt", "سامسونج": "samsonɡ", "كافيه": "kafeːh",
@@ -346,15 +346,15 @@ ARABIC_LOANS = {
     "داشبورد": "daʃbord", "أكسيس": "ʔaksis", "اكسيس": "ʔaksis", "ريكويست": "rikwest",
     "كونفرم": "konfirm", "ريفيو": "rivju", "فيدباك": "fiːdbak", "فيد باك": "fiːdbak",
     "بلان": "blan", "ماركتينج": "markitinɡ", "ماركيتنج": "markitinɡ", "سيلز": "seːlz",
-    "كلاينت": "klajant", "مانجر": "manidʒar", "مانيجر": "manidʒar", "أوفيس": "ʔofis",
+    "كلاينت": "klajant", "مانجر": "maniʒar", "مانيجر": "maniʒar", "أوفيس": "ʔofis",
     "اوفيس": "ʔofis", "أوفر تايم": "ʔofar tajm", "اوفر تايم": "ʔofar tajm", "بونص": "bonis",
     "ديسكاونت": "diskawnt", "تراكينج": "trakinɡ", "ريتيرن": "ritarn", "ريفاند": "rifand",
-    "ستوك": "stok", "سايز": "sajz", "لارج": "lardʒ", "ميديم": "midjam", "سمول": "smol",
+    "ستوك": "stok", "سايز": "sajz", "لارج": "larʒ", "ميديم": "midjam", "سمول": "smol",
     "موتوسيكل": "motosikl", "سكوتر": "skutar", "ترينر": "treːnar", "إكس راي": "ʔeks raj",
     "اكس راي": "ʔeks raj", "كونجستال": "konɡestal", "أوميجا": "ʔomeɡa", "اوميجا": "ʔomeɡa",
     "كالسيوم": "kalsjum", "كولسترول": "kolistrol", "إنفلونسر": "ʔinfluwensar",
-    "انفلونسر": "ʔinfluwensar", "بلوجر": "bloɡar", "فلتر": "filtar", "إيموجي": "ʔimoːdʒi",
-    "ايموجي": "ʔimoːdʒi", "منشن": "menʃin", "تاج": "taɡ", "بيدج": "beːdʒ", "بيج": "beːdʒ",
+    "انفلونسر": "ʔinfluwensar", "بلوجر": "bloɡar", "فلتر": "filtar", "إيموجي": "ʔimoːʒi",
+    "ايموجي": "ʔimoːʒi", "منشن": "menʃin", "تاج": "taɡ", "بيدج": "beːʒ", "بيج": "beːʒ",
     "كريب": "kreːb", "بانكيك": "bankeːk", "لازانيا": "lazanja", "ستيك": "steːk",
     "فرايز": "frajz", "فرنش فرايز": "frenʃ frajz", "ناجتس": "naɡits", "إسبريسو": "ʔesbresso",
     "اسبريسو": "ʔesbresso", "فرابيه": "frabeːh", "سموذي": "smuːzi", "ميلك شيك": "milk ʃeːk",

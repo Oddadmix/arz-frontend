@@ -24,7 +24,7 @@ Cairene processes cross the word boundary:
 
 import re
 
-from .gender import FEMALE_NAMES, MALE_NAMES, NAME_WORDS, pron_person
+from .gender import FEMALE_NAMES, MALE_NAMES, NAME_WORDS, pron_person, verb_person
 
 V = "aeiouɑ"
 _VOWEL_END = re.compile(r"[" + V + r"]ː?$")
@@ -45,6 +45,17 @@ PARTNERS = frozenset("""
 قرصة لقمة شربة وجبة أكلة اكلة طبقة شنطة شنطه شوربة شوربه تذكرة فاتورة لعبة جرعة جرعه سلة سله
 قطعة كيلة نقطة نقطه كمشة حزمة حزمه ورقة ورقه فنجانة صحن طاسة زبدية بقية بقيه نسبة نسبه قيمة قيمه
 """.split())
+# heads that name a kind of thing: -it before a bare noun of its subject,
+# material, flavour or occasion (حصة رسم, تورتة شوكولاتة, عزومة غدا)
+TYPE_HEADS = frozenset("""
+حصة حصه تورتة تورته كيكة كيكه شوربة شوربه هدية هديه حفلة حفله عزومة عزومه رحلة رحله جلسة جلسه
+دورة دوره مسابقة مسابقه مباراة ماتش بدلة بدله جزمة جزمه شنطة شنطه ساعة ساعه لعبة لعبه قصة قصه
+حكاية حكايه أغنية اغنية مجلة مجله صورة صوره رسالة رساله مدرسة مدرسه كلية كليه شركة شركه شقة شقه
+عربية عربيه أوضة اوضة ماكينة ماكينه مكنة مكنه آلة طيارة طياره تذكرة تذكره فاتورة فاتوره ورقة ورقه
+علبة علبه ازازة قزازة كباية كوباية طبقة وجبة وجبه أكلة اكلة لحمة لحمه سلطة سلطه صلصة صلصه ريحة
+ريحه نكهة نكهه شهادة شهاده مادة ماده نسخة نسخه محطة محطه قاعة قاعه
+""".split())
+_VERBISH = frozenset("استنى استني استنوا اقعد اقعدي نام نامي ارتاح ارتاحي اصبر اصبري خليك خليكي".split())
 # heads that take -it before a number (سنة 2020, صفحة 5, دقيقة 90)
 NUMBER_HEADS = frozenset("""
 سنة سنه صفحة صفحه حلقة حلقه دقيقة دقيقه غرفة أوضة اوضة شقة شقه عمارة عماره محطة بوابة قاعة
@@ -96,6 +107,8 @@ _VERB_PREFIX = re.compile(r"^(?:و|ف)?(?:ي|هي|بي|هت|بت|هن|بن|حي|
 PREDICATE_BEFORE = frozenset("هي هيا إنتي انتي أنا انا احنا إحنا مش وهي وانتي".split())
 # definite-looking adverbs: not a construct partner (حاجة حلوة النهارده)
 DEF_ADVERBS = frozenset("""
+الخميس الجمعة الجمعه السبت الحد الأحد الاحد الاتنين التلات التلاتاء الأربع الاربع الأربعاء
+الاربعاء الفجر الضهر
 النهارده النهاردة النهارد الصبح الضهر العصر المغرب الليلة الليله السنة السنه الأول الاول
 التاني الآخر الاخر الحمد الآن الان البارح امبارح البارحة اللي الي اللى الأيام الايام
 """.split())
@@ -163,13 +176,16 @@ def construct_state(units, lex=None):
         if w.endswith("ه") and (len(w) <= 3 or _VERB_PREFIX.match(w)):
             continue                    # هيجيله, لسه: ه is the 3ms suffix or part of a particle
         prev = _bare(units[i - 1].text) if i else ""
-        if prev in PREDICATE_BEFORE or prev in QUANT_BEFORE or _ELATIVE.match(prev) or \
-                (prev, w) in IDIOMS:
-            continue                    # أهم حاجة الناس, كل حاجة, على فكرة الموضوع
+        elative = _ELATIVE.match(prev) and not (lex is not None and (lex.is_ambiguous(prev) or lex.tag(prev)))
+        if prev in PREDICATE_BEFORE or prev in QUANT_BEFORE or elative or \
+                (prev, w) in IDIOMS or prev == "يا":
+            continue                    # أهم حاجة الناس, كل حاجة, على فكرة الموضوع, يا حلوة
+        if w in ("شوية", "شويه") and prev and (verb_person(prev, lex) or prev in _VERBISH):
+            continue                    # استنى شوية الأكل يخلص: شوية is an adverb
         n = _bare(nxt.text)
         w0 = w[1:] if w[:1] in "وف" and len(w) > 4 else w
-        if pron_person(n) or n in FUNCTION:
-            continue                    # كل سنة وانتي طيبة: a pronoun is no partner
+        if pron_person(n) or n in FUNCTION or (n[:1] == "و" and len(n) > 2 and n not in KIN):
+            continue                    # كل سنة وانتي طيبة: a pronoun, و ... is no partner
         nn = _bare(units[i + 2].text) if i + 2 < len(units) else ""
         if nxt.fixed:
             ok = (not nxt.numeric and (w0 in PARTNERS or nxt.prefix == "ال")) or \
@@ -190,6 +206,15 @@ def construct_state(units, lex=None):
         elif w0 in PARTNERS:
             ok = n not in FUNCTION and len(n) >= 2 and not n.startswith(("و", "ف")) \
                 and not _is_adjective(n, lex)
+        elif w0 in TYPE_HEADS:
+            # حصة رسم, تورتة شوكولاتة, هدية عيد ميلاد: a head naming a kind of
+            # thing before a bare noun that is not an adjective or a verb
+            # (a masculine adjective cannot agree with the feminine head: حصة
+            # عربي is the Arabic lesson)
+            ok = len(n) >= 2 and not n.startswith(("و", "ف", "ب", "ل")) \
+                and (not _is_adjective(n, lex) or re.search("ي$", n) and not re.search("[ةه]$", n)) \
+                and not re.search("(?:ية|يه|ين)$", n) and not verb_person(n, lex) \
+                and not (lex is not None and lex.is_ambiguous(n)) and n not in DEF_ADVERBS
         else:
             ok = False
         if ok:

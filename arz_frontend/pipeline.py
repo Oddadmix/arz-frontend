@@ -209,6 +209,10 @@ class EgyptianG2P:
                     seq.append((gender._bare(u.text), u.text, u.ipa[0] if ok else None, ci))
                     units.append(u)
                 ci += 1
+        for k, new in gender.word_senses(seq, lex).items():
+            if new and new != seq[k][2]:
+                units[k].ipa = [new]
+                seq[k] = (seq[k][0], seq[k][1], new, seq[k][3])
         # مالك is maːlak "what's with you" (espeak: the name / owner maːlik),
         # except as the head of a construct (مالك الشقة)
         for k, (w, raw, ipa, c) in enumerate(seq):

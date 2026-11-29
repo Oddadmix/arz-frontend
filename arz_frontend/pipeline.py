@@ -55,6 +55,12 @@ _ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ]
 _NOUN_BEFORE = frozenset("فيه فى في من على علي عن بعد قبل بدون غير زي مفيش مافيش ولا أي اي".split())
 # a pronoun clitic ending the word: the stem's long vowel loses the stress
 _CLITIC_END = re.compile("(?:ها|هم|كم|نا|ني|لي|له|لها|لك|لكم|لهم|لنا|تك|تي|ته|ية|يه|يات|يين)$")
+# words after which a perfect + object cannot stand, only a possessed noun
+_POSS_BEFORE = frozenset("""
+في فى من على علي عن مع زي زى بعد قبل غير بدون لحد جنب ورا قدام تحت فوق جوه بين
+يا وفي ومن وعلى ومع وزي بخصوص حسب
+""".split())
+_POSS_AFTER = frozenset("ده دي دا دول دى فين".split())
 _FINAL_YA = re.compile("ي[\u064B-\u0652]*$")
 # what the arz voice emits for Arabic letters (0 other symbols in 61k corpus
 # phrases); anything else is a fallback reading
@@ -243,8 +249,20 @@ class EgyptianG2P:
                     units[k].noun_of = "ال" + w
         targets = gender.plan(seq, addressee, lex)
         jobs = []
+        # a possessed noun that the voice reads as a verb + object (صاحبتك
+        # ṣaħbitak "your friend", not ṣaːħibtak "I befriended you"; هديتك,
+        # لعبتك): after a preposition / يا, or before a demonstrative, فين or an
+        # adjective, a verb cannot stand -- read the noun row
+        if lex is not None:
+            for k, (w, raw, ipa, c) in enumerate(seq):
+                mn = ipa and self._possessed_noun(seq, k, addressee)
+                if mn:
+                    units[k].noun_poss = True
+                    jobs.append({"u": units[k], "w": w, "t": gender.Target(), "k": False, "mn": mn,
+                                 "host": None, "addr": addressee, "form": True, "cls": True,
+                                 "k_done": True})
         for u, t, (w, raw, ipa, _) in zip(units, targets, seq):
-            if ipa is None:
+            if ipa is None or getattr(u, "noun_poss", False):
                 continue
             k_f = (addressee == "f" and not raw.endswith("كَ") and not gender.k_gender_written(w, lex)
                    or raw.endswith("كِ")) and gender.is_k_suffix(w)
@@ -281,6 +299,37 @@ class EgyptianG2P:
                 jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": None, "host": None,
                              "addr": addressee})
         return jobs
+
+    def _possessed_noun(self, seq, k, addressee):
+        """The noun + possessive row of an ambiguous spelling whose voice
+        reading is a perfect verb, when the context rules the verb out."""
+        lex = self.lex
+        w = seq[k][0]
+        kind = lex.default_kind(w) if lex.is_ambiguous(w) else None
+        if not kind or kind[0] != "perf" or kind[1] == "2fs":
+            return None                 # (عرفتي حاجة: the 2fs verb, not "my knowledge")
+        nouns = [(r, fl) for r, fl in lex.form_rows(w)
+                 if any(f.tense == "noun" and any(c.startswith("poss.") for c in f.clitics) for f in fl)]
+        if not nouns:
+            return None
+        c = seq[k][3]
+        prev = seq[k - 1][0] if k and seq[k - 1][3] == c else ""
+        nxt = seq[k + 1][0] if k + 1 < len(seq) and seq[k + 1][3] == c else ""
+        # inside a relative clause (اللي عملته ده, اللي أنا ضفته) or after a
+        # subject pronoun (إحنا فكرنا, إنتِ سرقتي) it is the verb
+        back = [seq[j][0] for j in range(max(0, k - 3), k) if seq[j][3] == c]
+        if gender.pron_person(prev) or any(x in gender._REL for x in back):
+            return None
+        if not (prev in _POSS_BEFORE or nxt in _POSS_AFTER
+                or re.search("[ةه]$", nxt) and not nxt.startswith("ال") and sandhi._is_adjective(nxt, lex)
+                and not gender.verb_person(nxt, lex) and not lex.tag(nxt) & (lexicon.NOUN | lexicon.NPOSS)
+                and nxt not in sandhi.PARTNERS and nxt not in ("حاجة", "حاجه")):
+            return None                 # (فكرتك حلوة, سمعته مميزة: a feminine predicate)
+        if w.endswith(("ك", "كش")):
+            want = "poss.2fs" if addressee == "f" else "poss.2ms"
+            pick = [r for r, fl in nouns if any(want in f.clitics for f in fl)]
+            return pick[0] if pick else None
+        return nouns[0][0]
 
     def _resolve(self, jobs):
         """For each job asking for another person: the lexicon reading, of the

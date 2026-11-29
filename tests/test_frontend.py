@@ -1105,3 +1105,45 @@ class TestNumberReadings(PinCase):
             ("500 ق.م", "xumsumˈijja ʔˈabl ilmilˈaːd"),
             ("ج.م.ع", "ɡumhurˈijjit mˈɑsr ilʕarabˈijja"),
         ])
+
+
+# ── Latin script and symbols (round 3) ──────────────────────────────────────
+class TestLatinReadings(PinCase):
+    def test_number_with_a_latin_unit(self):
+        self.check([
+            ("100MB", "mˈijja mˈiɡa"), ("5GB", "xˈamsa ɡˈiɡa"), ("500ml", "xumsumˈijja mˈilli"),
+            ("500g", "xumsumˈijja ɡrˈaːm"), ("عندي 4g", "ʕˈandi fˈoːr ʒˈiː"),
+            ("120km/h", "mˈijja wu ʕiʃrˈiːn kˈiːlo fˈi ssˈaːʕa"),
+            ("25°C", "xˈamsa wu ʕiʃrˈiːn dˈaraɡa"),
+        ])
+
+    def test_thousands_millions_and_times(self):
+        self.check([
+            ("10k متابع", "ʕˈaʃar talˈaːf mutˈaːbeʕ"), ("100K", "mˈit ʔˈalf"),
+            ("1.5K", "ʔˈalf wu xumsumˈijja"), ("5M", "xˈamas malajˈiːn"), ("4K", "fˈoːr kˈeː"),
+            ("5 x 3", "xˈamsa fˈi talˈaːta"), ("3×4 متر", "talˈaːta fˈi ʔarbˈaʕa mˈitr"),
+        ])
+
+    def test_titles_versus_currencies(self):
+        self.check([
+            ("Dr. Ahmed", "duktˈoːr ʔˈaħmad"), ("Mr. Bean", "mˈistar bˈiːn"),
+            ("الأهلي vs الزمالك", "ʔilʔˈahli dˈedd izzamˈaːlik"),
+            ("SAR 500", "xumsumˈiːt rijˈaːl"), ("100 AED", "mˈit dˈirham"),
+            ("COVID-19", "kˈoːfid tisaʕtˈaːʃar"),
+        ])
+
+    def test_stretched_latin_words(self):
+        self.check([
+            ("noooo", "nˈoː"), ("looool", "lˈol"), ("yesss", "jˈes"), ("gooood", "ɡˈud"),
+            ("OKKK", "ʔˈokeː"), ("WWW", "dablˈiju dablˈiju dablˈiju"),
+        ])
+
+    def test_fallback_mapper(self):
+        # a final c / g is hard (blog, music); a word with no vowel is in the table or spelled
+        self.check([("blog", "blˈoɡ"), ("music", "mˈusik"), ("cute", "kjˈuːt"), ("Swvl", "swˈiːfil")])
+
+    def test_emoticons_are_not_letters(self):
+        self.check([
+            ("هموت من الضحك :D", "hamˈuːt mˈin iddˈeħk"), ("بحبك <3", "baħˈebbak"),
+            ("-_- ماشي", "mˈaːʃi"), ("ok :P", "ʔˈokeː"), ("xD", ""), ("T_T", ""),
+        ])

@@ -160,13 +160,33 @@ _BARE_AM = re.compile(rf"(?<![\d:.,])(\d{{1,2}})\s*(?:ص|صباحا|صباحاً
 _BARE_PM = re.compile(rf"(?<![\d:.,])(\d{{1,2}})\s*(?:م|مساء|مساءً|مساءا)(?![{AR}{HARAKAT}])")
 _TIME_CONTEXT = re.compile(r"\d\s*:\s*\d|ص(?![\u0621-\u064A])|الساعة|الساعه|صباح|مساء|بالليل|الصبح")
 _CURRENCY_BEFORE = re.compile(
-    r"(?<![A-Za-z])(US\$|\$|USD|€|EUR|£|EGP|L\.E\.?|LE)\s*(?=\d)", re.IGNORECASE)
+    r"(?<![A-Za-z])(US\$|\$|USD|€|EUR|£|EGP|L\.E\.?|LE|SAR|AED|KWD|QAR)\s*(?=\d)", re.IGNORECASE)
+# Gulf currencies, written in Latin after or before the number
+_CURRENCY_GULF = re.compile(r"(?<=[\d\uE0F0])\s*(SAR|AED|KWD|QAR)(?![A-Za-z])", re.IGNORECASE)
+_GULF_WORD = {"sar": "ريال", "aed": "درهم", "kwd": "دينار", "qar": "ريال"}
 _CURRENCY_AFTER = re.compile(
     r"(?<=[\d\uE0F0])\s*(?:(US\$|\$|USD|dollars?)|(€|EUR|euros?)|(£|EGP|L\.E\.?|LE)"
     rf"|(ج\s*\.\s*م\s*\.?|جم\s*\.|ج(?![{AR}{HARAKAT}])))(?![A-Za-z])", re.IGNORECASE)
 _TATWEEL_PROCLITIC = re.compile(
     rf"(?<![{AR}])(وبال|وال|بال|فال|عال|كال|لل|ال|وب|ول|ب|ل|ك|و|ف)\u0640+\s*(?=[{AR}A-Za-z\d])")
 _LATIN_TOKEN = re.compile(r"[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:['’&-][A-Za-z0-9]+)*&?")
+# emoticons are faces, not letters: :D, xD, :P, ;), <3, ^_^, -_-, T_T
+_EMOTICON = re.compile(
+    r"(?<![A-Za-z0-9])(?:[:;=][-'^o]?[()DPpOo\]\[|*@$]+|[xX][Dd]+|</?3+|\^[_.-]?\^|"
+    r"[-T>oO][_.][-T<oO]|:'\()(?![A-Za-z0-9])")
+# a number with a Latin unit glued on (100MB, 5km, 500ml, 2.5kg): the number
+# is read in Arabic, the unit by the brand table
+_LATIN_UNIT = re.compile(
+    r"(?<![A-Za-z])(\d+(?:[.,]\d+)?)\s*(km|kg|mg|cm|mm|ml|g|gb|GB|Gb|mb|MB|Mb|tb|TB|kb|KB|"
+    r"mbps|Mbps|gbps|Gbps|ghz|GHz|mhz|MHz|mah|mAh|kwh|kWh|kw|kW)(?![A-Za-z])")
+_DEGREE_LATIN = re.compile(r"°\s*[CcFf](?![A-Za-z])")
+_KMH = re.compile(r"(?<=\d)\s*(?:km/h|kmh|kph|KM/H)(?![A-Za-z])")
+# 10k متابع, 1.5k, 100K: thousands (4K, 8K, a resolution, stay spelled);
+# 5M, 1.2M: millions (a lower-case m may be metres or minutes: left alone)
+_KILO = re.compile(r"(?<![A-Za-z\d.,])(\d+(?:\.\d+)?)\s?([kKM])(?![A-Za-z])")
+_TIMES_LATIN = re.compile(r"(?<=\d)\s*[xX×]\s*(?=\d)")
+_VERSUS = re.compile(r"(?<![A-Za-z])(?:vs|VS|Vs|v\.s)\.?(?![A-Za-z])")
+_LATIN_TITLE = re.compile(r"(?<![A-Za-z])(Dr|Mr|Mrs|Prof|Eng)\.")
 _PHONE_ABBREV = re.compile(rf"(?<![{AR}])ت\s*[:/]\s*(?=[+\d])")
 _LATIN_CUE = re.compile(
     r"(?<![A-Za-z])((?:OTP|PIN|CVV|[Cc]ode|CODE|ID)(?:\s+(?:بتاعي|بتاعك|بتاعه|بتاعها|بتاعنا|هو))?\s*[:#]?\s*)"
@@ -700,8 +720,29 @@ def _prepare(text, latin="translit"):
 
     if latin == "translit":
         text = _EMAIL_URL.sub(lambda m: slots.add(_url_ipa(m.group()), m.group()), text)
+        text = _EMOTICON.sub(" ", text)
+        text = _DEGREE_LATIN.sub("°", text)
+        text = _KMH.sub(" كم/س", text)
         text = _LATIN_CUE.sub(lambda m: m.group(1) + slots.add(N.digits(m.group(2)), m.group(2), numeric=True),
                               text)
+        text = _TIMES_LATIN.sub(" في ", text)
+        text = _VERSUS.sub(" ضد ", text)
+        text = _LATIN_TITLE.sub(r"\1 ", text)
+
+        def unit(m):
+            n, u = m.group(1), m.group(2)
+            if u == "g":            # 4g is the network, 500g grams
+                return m.group() if n in ("2", "3", "4", "5") else f"{n} جم"
+            return f"{n} {u}"
+        text = _LATIN_UNIT.sub(unit, text)
+
+        def kilo(m):
+            n, k = m.group(1), m.group(2)
+            if k == "K" and len(n) == 1:
+                return m.group()        # 4K, 8K
+            x = float(n) * (1_000_000 if k == "M" else 1000)
+            return str(int(x)) if x == int(x) else m.group()
+        text = _KILO.sub(kilo, text)
         text = _MERIDIEM_LATIN.sub(
             lambda m: f"{m.group(1)}{m.group(2) or ':00'} " + ("ص" if m.group(3) else "م"), text)
     text = _PHONE_ABBREV.sub("تليفون ", text)
@@ -712,6 +753,7 @@ def _prepare(text, latin="translit"):
         word = "دولار" if m.group(1) else "يورو" if m.group(2) else "جنيه"
         return f" {word} "
     text = _CURRENCY_AFTER.sub(cur_after, text)
+    text = _CURRENCY_GULF.sub(lambda m: f" {_GULF_WORD[m.group(1).lower()]} ", text)
     text = text.replace("$", " ").replace("€", " ").replace("£", " ")
     text = _LATIN_ORDINAL.sub(
         lambda m: slots.add([N.ORDINALS[int(m.group(1))]] if int(m.group(1)) in N.ORDINALS

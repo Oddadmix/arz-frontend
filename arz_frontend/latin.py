@@ -120,6 +120,12 @@ LOANS = {
     "dollar": "dulaːr", "dollars": "dulaːr", "euro": "jiːro", "eur": "jiːro",
     "km": "kiːlo", "kg": "kiːlo", "cm": "santi", "mm": "milli", "ml": "milli",
     "gb": "ɡiɡa", "mb": "miɡa", "kb": "kiːlo baːjt", "mbps": "miɡa",
+    "tb": "tiːra", "gbps": "ɡiɡa", "mg": "milli ɡraːm", "ghz": "ɡiɡa hirtz", "mhz": "miɡa hirtz",
+    "mah": "milli ʔambeːr", "kw": "kiːlo waːt", "kwh": "kiːlo waːt saːʕa",
+    "sar": "rijaːl", "aed": "dirham",
+    # titles (Dr. Ahmed, Mr. Bean) and a few more everyday words
+    "dr": "duktoːr", "mr": "mistar", "mrs": "misiz", "prof": "brofisoːr", "eng": "muhandis",
+    "swvl": "swiːfil", "friday": "frajdaj", "black friday": "blak frajdaj", "versus": "virsis",
 }
 
 # English letter names as Egyptians say them.
@@ -193,11 +199,11 @@ def english_to_ipa(word: str) -> str:
             ch = w[i]
             nxt = w[i + 1] if i + 1 < len(w) else ""
             if ch == "c":
-                out.append("s" if nxt in "eiy" else "k")
+                out.append("s" if nxt and nxt in "eiy" else "k")
             elif ch == "g":
-                out.append("ʒ" if nxt in "eiy" and w not in _HARD_G else "ɡ")
+                out.append("ʒ" if nxt and nxt in "eiy" and w not in _HARD_G else "ɡ")
             elif ch == "y":
-                out.append("j" if i == 0 or nxt in _VOW else "i")
+                out.append("j" if i == 0 or (nxt and nxt in _VOW) else "i")
             elif ch == "u" and i == 0 and nxt and nxt not in _VOW:
                 out.append("ʔa")                     # up, us, under
             elif ch == "u" and i + 2 < len(w) and w[i + 1] not in _VOW and w[i + 2] in _VOW:
@@ -228,16 +234,37 @@ def spell(word: str) -> list:
 _CAMEL = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|\d+")
 
 
+_STRETCHED = re.compile(r"([a-z])\1{2,}")
+
+
+def _unstretch(word):
+    """yesss -> yes, noooo -> no, gooood -> good, looool -> lol: a letter
+    written three times or more is once or twice, whichever the table knows."""
+    once = _STRETCHED.sub(r"\1", word)
+    twice = _STRETCHED.sub(r"\1\1", word)
+    if once.lower() not in LOANS and twice.lower() in LOANS:
+        return twice
+    return once
+
+
 def latin_to_ipa(token: str) -> list:
     """One Latin token (letters, digits, ' & -) -> list of IPA words."""
     word = token.replace("'", "").replace("’", "")
     key = word.lower()
+    if key not in LOANS and _STRETCHED.search(key) and len(set(key)) > 1:
+        flat = _unstretch(word if not word.isupper() else key)
+        if not word.isupper() or flat.lower() in LOANS:     # OKKK -> ok; WWW, AAA stay acronyms
+            word = flat
+            key = word.lower()
     if key in LOANS:
         return LOANS[key].split()
     if not any(c.isalpha() for c in word):
         return spell(word)
     if "-" in word:
-        return [w for part in word.split("-") if part for w in latin_to_ipa(part)]
+        # a number after the hyphen is said in Arabic: COVID-19 koːfid tisaʕtaːʃar, F-16
+        from .numbers import cardinal
+        return [w for part in word.split("-") if part
+                for w in (cardinal(int(part)) if part.isdigit() and len(part) <= 4 else latin_to_ipa(part))]
     letters = [c for c in word if c.isalpha()]
     upper = sum(c.isupper() for c in letters)
     lower = len(letters) - upper
@@ -277,7 +304,10 @@ def latin_to_ipa(token: str) -> list:
                 else:
                     ipa.append(english_to_ipa(p))
             return ["".join(ipa)]
-    return [english_to_ipa(word)]
+    ipa = english_to_ipa(word)
+    if not re.search("[aeiouɑ]", ipa):
+        return spell(word)          # no vowel to say (Swvl is in the table)
+    return [ipa]
 
 
 # ── Arabic-script loanwords ─────────────────────────────────────────────────

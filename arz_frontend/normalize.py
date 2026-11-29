@@ -110,6 +110,7 @@ _FOLD = str.maketrans({
     "٧": "7", "٨": "8", "٩": "9", "۰": "0", "۱": "1", "۲": "2", "۳": "3",
     "۴": "4", "۵": "5", "۶": "6", "۷": "7", "۸": "8", "۹": "9",
     "٪": "%", "٬": ",", "\u066B": "\uE0F0",     # ٫ is a decimal separator, kept explicit
+    "½": " 1/2", "¼": " 1/4", "¾": " 3/4", "⅓": " 1/3", "⅔": " 2/3", "⅛": " 1/8", "⅕": " 1/5",
     "\u00A0": " ", "\u202F": " ", "\u2007": " ", "\u2009": " ", "\u200A": " ",
     "\u3000": " ", "\u205F": " ", "\t": " ", "\n": " ", "\r": " ",
     "\u200B": None, "\u200C": " ", "\u200D": None, "\u200E": None, "\u200F": None,
@@ -166,6 +167,10 @@ _CURRENCY_AFTER = re.compile(
 _TATWEEL_PROCLITIC = re.compile(
     rf"(?<![{AR}])(وبال|وال|بال|فال|عال|كال|لل|ال|وب|ول|ب|ل|ك|و|ف)\u0640+\s*(?=[{AR}A-Za-z\d])")
 _LATIN_TOKEN = re.compile(r"[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:['’&-][A-Za-z0-9]+)*&?")
+_PHONE_ABBREV = re.compile(rf"(?<![{AR}])ت\s*[:/]\s*(?=[+\d])")
+_LATIN_CUE = re.compile(
+    r"(?<![A-Za-z])((?:OTP|PIN|CVV|[Cc]ode|CODE|ID)(?:\s+(?:بتاعي|بتاعك|بتاعه|بتاعها|بتاعنا|هو))?\s*[:#]?\s*)"
+    r"(\d{3,})(?![\d]|[.,:/]\d)")
 _LATIN_ORDINAL = re.compile(r"(?<![\w])(\d+)(?:st|nd|rd|th)(?![A-Za-z])", re.IGNORECASE)
 _URL_PARTS = {"com": ["kom"], "net": ["net"], "org": ["ʔorɡ"], "eg": ["ʔiː", "dʒiː"],
               "gov": ["ɡof"], "edu": ["ʔedu"], "io": ["ʔaj", "ʔoː"], "http": [], "https": []}
@@ -199,7 +204,7 @@ _NO_CONSTRUCT = {
     "قبل", "تحت", "فوق", "جوه", "بره", "برا", "لكن", "علشان", "عشان", "لما", "و", "ف",
     "إن", "ان", "اللي", "الي", "هو", "هي", "هما", "احنا", "إحنا", "أنا", "انا", "يا",
     "دول", "ده", "دي", "دا", "كان", "كانت", "يبقى", "هيبقى", "ل", "ب", "كل", "مش",
-    "مليون", "مليار", "ملايين", "مليارات", "ألف", "الف", "آلاف", "الاف", "تقريبا",
+    "مليون", "مليار", "ألف", "الف", "آلاف", "الاف", "تقريبا",
     "تقريباً", "بالظبط", "بالضبط", "فقط", "حتى", "لو", "إلا", "الا", "وبس",
     "اللى", "ولكن", "بين", "عند", "عندي", "عنده", "حوالي", "حوالى", "بالمية", "فالمية",
     "بالمائة", "بالمئة", "يونيو", "يوليو", "مايو", "أبريل", "ابريل", "مارس",
@@ -209,6 +214,26 @@ _NO_CONSTRUCT = {
     "ميلادي", "هجري", "ودقيقة", "وثانية", "درجة", "درجه",
     "الفجر", "العشا", "العشاء", "الظهر", "المسا", "المساء", "بالنهار", "الصبحية", "ونص", "إلا", "الا",
 }
+# 3-10 before a unit (a currency, a measure) is the absolute numeral with the
+# noun in the singular: خمسة جنيه, تلاتة كيلو, ستة متر, سبعة دولار (not
+# the construct xamas ɡineːh of خمس كتب); hundreds keep theirs (mit ɡineːh)
+UNIT_NOUNS = frozenset("""
+جنيه جنية جنيهاً دولار يورو ريال درهم دينار قرش صاغ سنت كيلو كيلومتر كيلوجرام متر سنتي سنتيمتر
+مللي ملي لتر جرام طن بوصة فدان ميجا جيجا تيرا وات فولت أمبير امبير حصان
+""".split())
+# a scale word after a round hundred: 100 مليون mit maljoːn
+_SCALE_NOUNS = frozenset(("مليون", "مليار"))
+# a/b after these is a day and a month (يوم 1/1 waːħid waːħid), not a fraction
+_DATE_BEFORE = frozenset("""
+يوم اليوم ويوم ليوم بيوم تاريخ بتاريخ التاريخ وتاريخ الموافق ميعاد الميعاد موعد الموعد
+""".split())
+# a-b in a clause about a match is a score (النتيجة 0-1, الماتش خلص 1-3), never a range
+_SCORE_CONTEXT = re.compile(
+    rf"(?<![{AR}])(?:ال|و|ف|ب)?(?:نتيجة|ماتش|مباراة|مباراه|ماتشات|شوط)(?![{AR}])"
+    rf"|(?<![{AR}])(?:كسب|خسر|غلب|اتغلب|فاز|اتعادل|تعادل)[{AR}]*"
+    rf"|(?<![{AR}])(?:هدف|أهداف|اهداف|جون|أجوان|اجوان|جول)(?![{AR}])")
+# working hours: 9-5 is a range although it descends
+_HOURS_CONTEXT = re.compile(rf"(?<![{AR}])(?:ال)?(?:مواعيد|ساعة|ساعه|ساعات)(?![{AR}])")
 _HOUR_WORD = re.compile(r"(?:^|\s)(?:ال|و|ف|ب|لل|وال|بال)?(?:ساعة|ساعه)\s*$")
 _DIGIT_CUES = (
     r"كود|الكود|بالكود|رمز|الرمز|كلمة السر|الباسورد|باسورد|الرقم السري|رقم سري|"
@@ -217,11 +242,25 @@ _DIGIT_CUES = (
     r"فاكس|الفاكس|رقم الطلب|رقم الأوردر|رقم الاوردر|الرقم القومي|رقم قومي|"
     r"رقم البطاقة|رقم الحساب|رقم العضوية|رقم|الرقم|برقم|ورقم"
 )
+# the cue may name what the number is first: رقم الطلب, كود التفعيل, رمز
+# التحقق, الرمز البريدي, رقم خدمة العملاء (a word and a definite word)
 _CUE_NUMBER = re.compile(
-    rf"((?<![{AR}])(?:{_DIGIT_CUES})(?:\s+(?:على|علي|هو|هيكون|بتاعي|بتاعك|بتاعه|بتاعنا)){{0,2}}\s*[:：]?\s*)"
+    rf"((?<![{AR}])(?:{_DIGIT_CUES})(?:(?:\s+[{AR}]+)?\s+ال[{AR}]+)?"
+    rf"(?:\s+(?:على|علي|هو|هيكون|بتاعي|بتاعك|بتاعه|بتاعها|بتاعنا|بتاعكم)){{0,2}}\s*[:：#]?\s*)"
     r"(\d[\d -]{2,}\d)(?![\d])")
+# call / text / dial ... على N: a phone number, a hotline or a short code
+_CALL_VERB = (r"اتصل|اتصلي|اتصلوا|اتصلت|كلم|كلمي|كلموا|كلمني|كلمنا|كلمونا|ابعت|ابعتي|ابعتوا|ابعتلي|"
+              r"ابعتلنا|ابعتيلي|ابعتولنا|ابعث|اطلب|اطلبي|اطلبوا")
+_CALL_ON = re.compile(
+    rf"((?<![{AR}])(?:و|ف)?(?:{_CALL_VERB})(?![{AR}])(?:\s+[{AR}]+){{0,3}}"
+    rf"\s+(?:على|علي|ع)\s*[:#]?\s*)(\d{{3,}})(?![\d]|[.,:/\uE0F0]\d)")
+# a bare 19xxx is a hotline (19777, 19019) unless a noun follows or it is a
+# round amount (19500 جنيه)
+_HOTLINE = re.compile(r"(?<![\d.,:/\uE0F0+])(19\d{3})(?![\d]|[.,:/\uE0F0]\d)")
+# a card number: 1234 5678 9012 3456 (not a run of years)
+_CARD = re.compile(r"(?<![\d.,])(\d{4}(?:[ -]\d{4}){3})(?![\d])")
 _PLUS_PHONE = re.compile(r"(?<![\d\w])\+\s?(\d[\d -]{6,}\d)(?![\d])")
-_GROUPED = re.compile(r"(?<![\d.,:/\-])(0\d{1,4}(?:[ -]\d{2,5}){1,4})(?![\d]|[.,:/]\d)")
+_GROUPED = re.compile(r"(?<![\d.,:/\-])(0\d{1,4}(?:[ -]\d{2,8}){1,4})(?![\d]|[.,:/]\d)")
 _LEADING_ZERO = re.compile(r"(?<![\d.,:/\uE0F0])(0\d+)(?![\d]|[.,:/\uE0F0]\d)")
 _LONG = re.compile(r"(?<![\d.,:/\uE0F0])(\d{7,})(?![\d]|[.,:/\uE0F0]\d)")
 _MER_AM = r"ص|صباحا|صباحاً|صباحًا|الصبح"
@@ -239,6 +278,11 @@ _MIXED_FRACTION = re.compile(r"(?<![\d/.,])(\d+)\s+(\d)/(\d{1,2})(?![\d/])")
 _FRACTION = re.compile(r"(?<![\d/.,])(\d{1,4})\s?/\s?(\d{1,4})(?![\d/])")
 _THOUSANDS_COMMA = re.compile(r"(?<![\d.,\uE0F0])(\d{1,3})((?:,\d{3})+)(?![\d]|[.,\uE0F0]\d)")
 _THOUSANDS_DOT = re.compile(r"(?<![\d.,\uE0F0])(\d{1,3})((?:\.\d{3})+)(?![\d]|[.,\uE0F0]\d)")
+_THOUSANDS_DECIMAL = re.compile(r"(?<![\d.,\uE0F0])(\d{1,3}(?:,\d{3})+)(\.\d+)(?![\d]|[.,\uE0F0]\d)")
+# a price with piastres / cents: 12.40 جنيه -> اتناشر جنيه وأربعين قرش
+_MONEY_DECIMAL = re.compile(
+    rf"(?<![\d.,\uE0F0])(\d+)[.,\uE0F0](\d\d)\s*(جنيه|جنية|دولار|يورو)(?![{AR}{HARAKAT}])")
+_SUBUNIT = {"جنيه": "قرش", "جنية": "قرش", "دولار": "سنت", "يورو": "سنت"}
 _DECIMAL = re.compile(r"(?<![\d.,\uE0F0])(\d+)[.,\uE0F0](\d+)(?![\d]|[.,\uE0F0]\d)")
 _SCALED_DECIMAL = re.compile(r"(?<![\d.,\uE0F0])(\d+)[.,\uE0F0](\d+)\s*(مليون|مليار|ألف|الف)(?![\u0621-\u064A])")
 _RANGE = re.compile(r"(?<![\d.,:/\-–\uE0F0])(\d+)\s*[-–]\s*(\d+)(?![\d.,:/\-–\uE0F0])")
@@ -261,7 +305,9 @@ _UNITS = [
 ]
 _UNIT_RES = [(re.compile(_NUM_END + r"\s*(?:" + pat + rf")(?![{AR}{HARAKAT}])"), ipa)
              for pat, ipa in _UNITS]
-_YEAR_SUFFIX = re.compile(rf"(?<![\d])(\d{{3,4}})\s*(م|هـ|ه)(?![{AR}{HARAKAT}])")
+# م / هـ after a year (2024م, 1445هـ, سنة 500 م); 120 م² is an area
+_YEAR_SUFFIX = re.compile(
+    rf"(?:(?<![\d.,])(1\d{{3}}|20\d\d)|(?<=(?:سنة|عام|سنه)\s)(\d{{1,4}}))\s*(م|هـ|ه)(?![{AR}{HARAKAT}²³23])")
 _DEF_NUMBER = re.compile(rf"(?<![{AR}])(وبال|وال|بال|فال|لل|ال)\s*(\d+)(?![\d])")
 _CLITIC_NUMBER = re.compile(rf"(?<![{AR}{HARAKAT}])([بلوفك])[{HARAKAT}]?\s*(\d+)(?![\d])")
 _THOUSAND_WORD = re.compile(rf"(?<![\d.,])(\d+)\s+(?:آلاف|الاف|ألاف|ألف|الف)(?![{AR}])")
@@ -298,6 +344,16 @@ def _construct_ok(word):
     return word not in _NO_CONSTRUCT
 
 
+def _construct_before(n, noun):
+    """The numeral's construct form before ``noun``, or None for the plain
+    cardinal (a unit noun after 3-10, a word that takes no construct)."""
+    if noun in _SCALE_NOUNS:
+        return N.construct(n) if n % 100 == 0 and 100 <= n <= 900 else None
+    if not _construct_ok(noun) or (noun in UNIT_NOUNS and n in N.CONSTRUCT):
+        return None
+    return N.construct(n)
+
+
 def _date(m, num, iso=False):
     """Dates are read as the bare numbers, day month year."""
     if iso:
@@ -329,7 +385,28 @@ def _numbers(text, slots):
             return m.group()
         return m.group(1) + num(N.digits(m.group(2)), m.group(2))
     text = _CUE_NUMBER.sub(cue_sub, text)
+
+    def call_on(m):
+        nxt = _NEXT_WORD.match(m.string, m.end())
+        if nxt and _construct_ok(nxt.group(1)):
+            return m.group()            # ابعت على 3 أرقام: a count
+        return m.group(1) + num(N.digits(m.group(2)), m.group(2))
+    text = _CALL_ON.sub(call_on, text)
     text = _GROUPED.sub(lambda m: num(N.digits(m.group(1)), m.group(1)), text)
+
+    def card(m):
+        groups = re.split(r"[ -]", m.group(1))
+        if len(set(groups)) == 1 or all(1900 <= int(g) <= 2099 for g in groups):
+            return m.group()            # 2008 2008 2008, a list of years
+        return num(N.digits(m.group(1)), m.group(1))
+    text = _CARD.sub(card, text)
+
+    def hotline(m):
+        nxt = _NEXT_WORD.match(m.string, m.end())
+        if m.group(1).endswith("00") or (nxt and _construct_ok(nxt.group(1))):
+            return m.group()
+        return num(N.digits(m.group(1)), m.group(1))
+    text = _HOTLINE.sub(hotline, text)
 
     # clock times, with ص / م after them
     def meridiem(m, h):
@@ -371,6 +448,10 @@ def _numbers(text, slots):
 
     def frac_sub(m):
         a, b = int(m.group(1)), int(m.group(2))
+        prev = _PREV_WORD.search(m.string[:m.start()])
+        if (prev and bare(prev.group(1)) in _DATE_BEFORE and 1 <= a <= 31 and 1 <= b <= 12) \
+                or (a >= 1000 and b >= 1000):
+            return num(N.cardinal(a) + N.cardinal(b), m.group())      # يوم 1/1, 2024/2025
         if (a, b) in N.FRACTIONS:
             return num(N.fraction(a, b), m.group())
         if b == 0 or (1 <= a <= 31 and 1 <= b <= 12 and a > b):
@@ -381,6 +462,7 @@ def _numbers(text, slots):
     # thousands separators, then decimals
     # (a slot at once, or the digit-string rule below would read 1500000 as a
     # phone number)
+    text = _THOUSANDS_DECIMAL.sub(lambda m: m.group(1).replace(",", "") + m.group(2), text)
     text = _THOUSANDS_COMMA.sub(
         lambda m: num(N.cardinal(int(m.group(1) + m.group(2).replace(",", ""))), m.group()), text)
     text = _THOUSANDS_DOT.sub(
@@ -393,11 +475,25 @@ def _numbers(text, slots):
         scale = 1_000_000 if word.startswith("مليون") or word.startswith("ملايين") else \
             1_000_000_000 if word.startswith("مليار") else 1000
         x = float(whole + "." + frac) * scale
+        half = N.DECIMAL_FRACTION.get(frac)
+        if half:            # 2.5 مليون maljoneːn wu noss, 1.5 ألف ʔalf wu noss
+            head = N.cardinal(int(whole) * scale) if int(whole) else []
+            return num(head + [N.WA] + half if head else half + N.cardinal(scale), m.group())
         n = round(x)
         if len(frac) > 3 or abs(x - n) > 1e-6 or scale > 1000 and n % 1000:
             return m.group()
         return num(N.cardinal(n), m.group())
     text = _SCALED_DECIMAL.sub(scaled, text)
+
+    def money(m):
+        whole, cents, cur = int(m.group(1)), m.group(2), m.group(3)
+        if cents in N.DECIMAL_FRACTION or cents == "00":
+            return m.group()            # 15.50 جنيه xamastaːʃar wu noss ɡineːh
+        sub = num(N.cardinal(int(cents)), cents) + " " + _SUBUNIT[cur]
+        if not whole:
+            return sub                  # 0.99 دولار: tisʕa wu tisʕiːn sent
+        return num(N.cardinal(whole), m.group(1)) + f" {cur} و" + sub
+    text = _MONEY_DECIMAL.sub(money, text)
     text = _DECIMAL.sub(lambda m: num(N.decimal(m.group(1), m.group(2)), m.group()), text)
 
     # percent (written after or before the number), degrees
@@ -413,9 +509,13 @@ def _numbers(text, slots):
 
     # ranges: an ascending pair is a range (15-20 -> 15 li-20); a descending
     # or equal one is a score (4-1), read as two numbers
+    score = bool(_SCORE_CONTEXT.search(text))
+    hours = bool(_HOURS_CONTEXT.search(text))
+
     def range_sub(m):
         a, b = int(m.group(1)), int(m.group(2))
-        second = glue("li", N.cardinal(b)) if b > a else N.cardinal(b)
+        is_range = not score and a > 0 and (b > a or (hours and b < a <= 12))
+        second = glue("li", N.cardinal(b)) if is_range else N.cardinal(b)
         return num(N.cardinal(a), m.group(1)) + num(second, m.group(2))
     text = _RANGE.sub(range_sub, text)
     text = _NEGATIVE.sub(" ناقص ", text)
@@ -430,7 +530,8 @@ def _numbers(text, slots):
     text = _LONG.sub(long_sub, text)
 
     # year suffix م / هـ, then units after a number
-    text = _YEAR_SUFFIX.sub(lambda m: m.group(1) + (" ميلادي" if m.group(2) == "م" else " هجري"), text)
+    text = _YEAR_SUFFIX.sub(lambda m: (m.group(1) or m.group(2))
+                            + (" ميلادي" if m.group(3) == "م" else S(["hiɡri"], "هـ")), text)
     for pat, ipa in _UNIT_RES:
         text = pat.sub(lambda m, ipa=ipa: S(ipa, m.group().strip()), text)
     text = _THOUSAND_WORD.sub(
@@ -442,8 +543,8 @@ def _numbers(text, slots):
         art, n = ARTICLE_IPA[m.group(1)], int(m.group(2))
         nxt = _NEXT_WORD.match(m.string, m.end())
         prev = _PREV_WORD.search(m.string[:m.start()])
-        if nxt and _construct_ok(nxt.group(1)) and N.construct(n):
-            words = N.construct(n)
+        if nxt and _construct_before(n, nxt.group(1)):
+            words = _construct_before(n, nxt.group(1))
         elif 1 <= n <= 10 and prev and prev.group(1).startswith(("ال", "لل", "بال")):
             words = [N.ORDINALS[n]]
         else:
@@ -456,8 +557,8 @@ def _numbers(text, slots):
         n = int(m.group(2))
         nxt = _NEXT_WORD.match(m.string, m.end())
         words = None
-        if nxt and _construct_ok(nxt.group(1)):
-            words = N.construct(n)
+        if nxt:
+            words = _construct_before(n, nxt.group(1))
         return num(glue(CLITIC_IPA[m.group(1)], words or N.cardinal(n)), m.group())
     text = _CLITIC_NUMBER.sub(clitic_sub, text)
 
@@ -476,8 +577,8 @@ def _numbers(text, slots):
             words = [N.HOUR[n % 12 or 12]]
         elif prev and prev.group(1) in _LABEL_BEFORE:
             words = None                # يوم 4 هسافر, رقم 5, صفحة 10: a label, absolute
-        elif nxt and _construct_ok(nxt.group(1)):
-            words = N.construct(n)
+        elif nxt and _construct_before(n, nxt.group(1)):
+            words = _construct_before(n, nxt.group(1))
             if words and nxt.group(1) in _T_PLURAL and n <= 10:
                 out.append(num(words, m.group()))
                 out.append(S([_T_PLURAL[nxt.group(1)]], nxt.group(1)))
@@ -500,18 +601,26 @@ _TITLE = [
 _ABBREV = [
     (re.compile(rf"(?<![{AR}])ق\s*\.\s*م\s*\.?(?![{AR}])"), " قبل الميلاد "),
     (re.compile(rf"(?<![{AR}])ص\s*\.\s*ب\s*\.?(?![{AR}])"), " صندوق بريد "),
+    (re.compile(rf"(?<![{AR}])ج\s*\.\s*م\s*\.\s*ع\s*\.?(?![{AR}])"), " جمهورية مصر العربية "),
     (re.compile(rf"(?<![{AR}])[اإ]لخ\s*\.?(?![{AR}])"), " إلى آخره "),
     (re.compile(rf"(?<![{AR}])ش\s*\.\s*(?=[{AR}])"), "شارع "),
 ]
 
 
 def _abbreviations(text):
+    """Titles before a name (after the numbers: 5 م. is five metres)."""
     from .gender import FEMALE_NAMES
     for pat, (male, female) in _TITLE:
         def sub(m, male=male, female=female):
             nxt = re.match(rf"([{AR}]+)", m.string[m.end():])
             return (female if nxt and nxt.group(1) in FEMALE_NAMES else male) + " "
         text = pat.sub(sub, text)
+    return text
+
+
+def _fixed_abbreviations(text):
+    """ص.ب, ق.م, ج.م.ع, إلخ (before the numbers: the ب of ص.ب 123 is no
+    proclitic)."""
     for pat, rep in _ABBREV:
         text = pat.sub(rep, text)
     return text
@@ -591,8 +700,11 @@ def _prepare(text, latin="translit"):
 
     if latin == "translit":
         text = _EMAIL_URL.sub(lambda m: slots.add(_url_ipa(m.group()), m.group()), text)
+        text = _LATIN_CUE.sub(lambda m: m.group(1) + slots.add(N.digits(m.group(2)), m.group(2), numeric=True),
+                              text)
         text = _MERIDIEM_LATIN.sub(
             lambda m: f"{m.group(1)}{m.group(2) or ':00'} " + ("ص" if m.group(3) else "م"), text)
+    text = _PHONE_ABBREV.sub("تليفون ", text)
     text = _CURRENCY_BEFORE.sub(lambda m: "{" + m.group(1) + "}", text)
     text = re.sub(r"\{([^}]*)\}\s*(\d[\d,.\uE0F0]*)", lambda m: f" {m.group(2)}{m.group(1)} ", text)
 
@@ -623,6 +735,7 @@ def _prepare(text, latin="translit"):
         stats["latin_dropped"] = len(found)
         text = re.sub(r"[A-Za-z]+", " ", text)
 
+    text = _fixed_abbreviations(text)
     text = _numbers(text, slots)
     text = _abbreviations(text)
 
@@ -648,6 +761,7 @@ def _prepare(text, latin="translit"):
 
 _CLAUSE_SPLIT = re.compile(f"[{re.escape(CLAUSE_PUNCT)}]+")
 _SLOT_IN_WORD = re.compile(f"[{SLOT}]")
+_NUM_SLOT_RE = re.compile(f"[{NUM_SLOT}]")
 
 
 _LOAN_PREFIXES = ("وبال", "وال", "بال", "فال", "لل", "كال", "عال", "ال", "و", "ب", "ل", "ف")
@@ -676,6 +790,10 @@ def _loan(words, i):
 
 def _units(clause, slots):
     words = clause.split()
+    for j in range(len(words) - 2, -1, -1):
+        if (bare(words[j]) in CLITIC_IPA and _NUM_SLOT_RE.match(words[j + 1])
+                and not re.match(f"[{AR}]", slots.get(words[j + 1][0]).display)):
+            words[j:j + 2] = [bare(words[j]) + words[j + 1]]
     units, i = [], 0
     while i < len(words):
         w = words[i]

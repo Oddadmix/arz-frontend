@@ -61,13 +61,17 @@ def _below_1000(n):
 
 
 def _scale(count, one, two, plural):
-    """count x scale word: 1 -> ʔalf, 2 -> ʔalfeːn, 3-10 -> talat talaːf."""
+    """count x scale word: 1 -> ʔalf, 2 -> ʔalfeːn, 3-10 -> talat talaːf,
+    a round hundred in its construct form (100000 -> mit ʔalf, 300000 ->
+    tultumiːt ʔalf, as before a noun)."""
     if count == 1:
         return [one]
     if count == 2:
         return [two]
     if 3 <= count <= 10:
         return [CONSTRUCT[count], plural]
+    if count < 1000 and count % 100 == 0:
+        return [CONSTRUCT_HUNDREDS[count // 100], one]
     return _below_1000(count) + [one] if count < 1000 else cardinal(count) + [one]
 
 

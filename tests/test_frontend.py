@@ -273,7 +273,9 @@ class TestNumberWords(unittest.TestCase):
         self.assertEqual(N.cardinal(21), ["waːħid", "wu", "ʕiʃriːn"])
         self.assertEqual(N.cardinal(125), ["mijja", "wu", "xamsa", "wu", "ʕiʃriːn"])
         self.assertEqual(N.cardinal(3000), ["talat", "talaːf"])
-        self.assertEqual(N.cardinal(1500000), ["maljoːn", "wu", "xumsumijja", "ʔalf"])
+        self.assertEqual(N.cardinal(1500000), ["maljoːn", "wu", "xumsumiːt", "ʔalf"])
+        self.assertEqual(N.cardinal(100000), ["mit", "ʔalf"])
+        self.assertEqual(N.cardinal(150000), ["mijja", "wu", "xamsiːn", "ʔalf"])
         self.assertEqual(N.cardinal(2000), ["ʔalfeːn"])
         self.assertEqual(N.cardinal(0), ["sefr"])
 
@@ -457,7 +459,7 @@ class TestNumbers(PinCase):
             ("7:30 ص", "sˈabʕa wu nˈoss ʔessˈobħ"),
             ("10am", "ʕˈaʃara ʔessˈobħ"),
             ("7:30 pm", "sˈabʕa wu nˈoss billˈeːl"),
-            ("من 9 ص لـ 5 م", "mˈin tˈisʕa ʔessˈobħ lˈi xˈamsa ʔilʕˈɑsr"),
+            ("من 9 ص لـ 5 م", "mˈin tˈisʕa ʔessˈobħ lixˈamsa ʔilʕˈɑsr"),
         ])
 
     def test_score_is_not_a_time(self):
@@ -470,8 +472,8 @@ class TestNumbers(PinCase):
             ("2,5", "ʔitnˈeːn wu nˈoss"),
             ("0.5", "nˈoss"),
             ("3.14", "talˈaːta fˈɑːsel ʔarbaʕtˈaːʃar"),
-            ("1,500,000", "maljˈoːn wu xumsumˈijja ʔˈalf"),
-            ("1.500.000", "maljˈoːn wu xumsumˈijja ʔˈalf"),
+            ("1,500,000", "maljˈoːn wu xumsumˈiːt ʔˈalf"),
+            ("1.500.000", "maljˈoːn wu xumsumˈiːt ʔˈalf"),
             ("1٬500", "ʔˈalf wu xumsumˈijja"),
         ])
 
@@ -540,7 +542,7 @@ class TestAbbreviations(PinCase):
             ("100$", "mˈit dulˈɑːr"), ("$100", "mˈit dulˈɑːr"),
             ("50 EGP", "xamsˈiːn ɡinˈeːh"), ("70 LE", "sabʕˈiːn ɡinˈeːh"),
             ("20 ج.م", "ʕiʃrˈiːn ɡinˈeːh"), ("15 ج", "xamastˈaːʃar ɡinˈeːh"),
-            ("10€", "ʕˈaʃar jˈuːru"),
+            ("10€", "ʕˈaʃara jˈuːru"),
         ])
 
     def test_units(self):
@@ -601,9 +603,10 @@ class TestLatin(PinCase):
         ])
 
     def test_decimal_before_scale_word(self):
-        self.check([("1.5 مليون", "maljˈoːn wu xumsumˈijja ʔˈalf"),
-                    ("2.5 مليار", "maljarˈeːn wu xumsumˈijja maljˈoːn"),
-                    ("1.5 ألف", "ʔˈalf wu xumsumˈijja")])
+        self.check([("1.5 مليون", "maljˈoːn wu nˈoss"),
+                    ("2.5 مليار", "maljarˈeːn wu nˈoss"),
+                    ("1.5 ألف", "ʔˈalf wu nˈoss"),
+                    ("1.2 مليون", "maljˈoːn wu mitˈeːn ʔˈalf")])
 
     def test_arabic_script_loans(self):
         self.check([
@@ -1008,9 +1011,97 @@ class TestRound2Words(PinCase):
                     ("خمسمية جنيه", "xumsumˈijja ɡinˈeːh"), ("عشرة آلاف", "ʕˈaʃar talˈaːf")])
 
     def test_decimal_before_scale_word(self):
-        self.check([("1.5 مليون", "maljˈoːn wu xumsumˈijja ʔˈalf"),
-                    ("2.5 مليار", "maljarˈeːn wu xumsumˈijja maljˈoːn"),
-                    ("1.5 ألف", "ʔˈalf wu xumsumˈijja")])
+        self.check([("1.5 مليون", "maljˈoːn wu nˈoss"),
+                    ("2.5 مليار", "maljarˈeːn wu nˈoss"),
+                    ("1.5 ألف", "ʔˈalf wu nˈoss"),
+                    ("1.2 مليون", "maljˈoːn wu mitˈeːn ʔˈalf")])
 
     def test_arabic_script_loans(self):
         self.check([("الكافيه", "ʔilkafˈeːh"), ("الفايل", "ʔilfˈajl"), ("كابتشينو", "kabutʃˈiːno")])
+
+
+# ── text normalization: numbers, dates, phones (round 3) ────────────────────
+class TestNumberReadings(PinCase):
+    def test_unit_nouns_take_the_absolute_numeral(self):
+        # خمسة جنيه, تلاتة كيلو: the construct (xamas) is for a plural noun
+        self.check([
+            ("5 جنيه", "xˈamsa ɡinˈeːh"), ("10 جنيه", "ʕˈaʃara ɡinˈeːh"),
+            ("7 دولار", "sˈabʕa dulˈɑːr"), ("4 كيلو", "ʔarbˈaʕa kˈiːlu"),
+            ("الـ 5 كيلو", "ʔilxˈamsa kˈiːlu"), ("بـ 3 جنيه", "bitalˈaːta ɡinˈeːh"),
+            ("100 جنيه", "mˈit ɡinˈeːh"), ("5 كتب", "xˈamas kˈatab"),
+        ])
+
+    def test_hundreds_before_a_scale_word(self):
+        self.check([
+            ("100000", "mˈit ʔˈalf"), ("300000 جنيه", "tultumˈiːt ʔˈalf ɡinˈeːh"),
+            ("100 مليون", "mˈit maljˈoːn"), ("5 ملايين", "xˈamas malajˈiːn"),
+        ])
+
+    def test_halves_of_a_scale_word(self):
+        self.check([
+            ("2.5 مليون", "maljonˈeːn wu nˈoss"), ("0.5 مليون", "nˈoss maljˈoːn"),
+            ("1.25 مليون", "maljˈoːn wu rˈubʕ"),
+        ])
+
+    def test_prices_with_piastres_and_cents(self):
+        self.check([
+            ("12.40 جنيه", "ʔitnˈaːʃar ɡinˈeːh wuʔarbiʕˈiːn ʔˈirʃ"),
+            ("9.99 دولار", "tˈisʕa dulˈɑːr wutˈisʕa wu tisʕˈiːn sˈint"),
+            ("0.99 دولار", "tˈisʕa wu tisʕˈiːn sˈint"),
+            ("15.50 جنيه", "xamastˈaːʃar wu nˈoss ɡinˈeːh"),
+            ("3,750.25 جنيه", "tˈalat talˈaːf wu subʕumˈijja wu xamsˈiːn wu rˈubʕ ɡinˈeːh"),
+        ])
+
+    def test_proclitic_glued_to_a_number(self):
+        self.check([("بـ 25,000 جنيه", "bixˈamsa wu ʕiʃrˈiːn ʔˈalf ɡinˈeːh")])
+
+    def test_vulgar_fractions(self):
+        self.check([("½ كيلو", "nˈoss kˈiːlu"), ("1½ لتر", "wˈaːħid wu nˈoss lˈitr")])
+
+    def test_dates_scores_ranges_years(self):
+        self.check([
+            ("يوم 1/1", "jˈoːm wˈaːħid wˈaːħid"), ("يوم 5/6", "jˈoːm xˈamsa sˈitta"),
+            ("2024/2025", "ʔalfˈeːn wu ʔarbˈaʕa wu ʕiʃrˈiːn ʔalfˈeːn wu xˈamsa wu ʕiʃrˈiːn"),
+            ("النتيجة 0-1", "ʔinnatˈiːɡa sˈefr wˈaːħid"),
+            ("الماتش خلص 1-3", "ʔilmˈatʃ xˈiles wˈaːħid talˈaːta"),
+            ("مواعيد العمل 9-5", "mawaʕˈiːd ilʕˈamal tˈisʕa lixˈamsa"),
+            ("25-30", "xˈamsa wu ʕiʃrˈiːn litalatˈiːn"),
+            ("سنة 1445هـ", "sˈanit ʔˈalf wu rubʕumˈijja wu xˈamsa wu ʔarbiʕˈiːn hˈiɡri"),
+            ("مساحة 120 م²", "masˈaːħa mˈijja wu ʕiʃrˈiːn mˈitr murˈabbaʕ"),
+            ("سنة 500 م", "sˈanit xumsumˈijja milˈaːdi"),
+        ])
+
+    def test_hotlines_codes_and_phone_numbers(self):
+        d = lambda s: " ".join(N.DIGITS[int(c)].replace("waːħid", "wˈaːħid") for c in s)
+        self.check([
+            ("اتصل بينا على 19777", "ʔittˈɑsɑl bˈiːna ʕˈala wˈaːħid tˈisʕa sˈabʕa sˈabʕa sˈabʕa"),
+            ("19777", "wˈaːħid tˈisʕa sˈabʕa sˈabʕa sˈabʕa"),
+            ("الخط الساخن 16789", "ʔilxˈɑtt issˈaːxin wˈaːħid sˈitta sˈabʕa tamˈanja tˈisʕa"),
+            ("رقم خدمة العملاء 15999", "rˈaqam xˈidmit ilʕomalˈaːʔ wˈaːħid xˈamsa tˈisʕa tˈisʕa tˈisʕa"),
+            ("كود التفعيل 4729", "kˈoːd ittafʕˈiːl ʔarbˈaʕa sˈabʕa ʔitnˈeːn tˈisʕa"),
+            ("الرمز البريدي 11511", "ʔirrˈamz ilbarˈiːdi wˈaːħid wˈaːħid xˈamsa wˈaːħid wˈaːħid"),
+            ("رقم الطلب #45821", "rˈaqam ettˈɑlɑb ʔarbˈaʕa xˈamsa tamˈanja ʔitnˈeːn wˈaːħid"),
+            ("ابعت كلمة نعم على 5050", "ʔˈibʕat kˈilma nˈaʕam ʕˈala xˈamsa sˈefr xˈamsa sˈefr"),
+            ("OTP 482913", "ʔˈoː tˈiː bˈiː ʔarbˈaʕa tamˈanja ʔitnˈeːn tˈisʕa wˈaːħid talˈaːta"),
+            ("الـ PIN بتاعك 1234", "ʔˈilbin bitˈaːʕak wˈaːħid ʔitnˈeːn talˈaːta ʔarbˈaʕa"),
+            ("ت: 01012345678", "tilifˈoːn sˈefr wˈaːħid sˈefr wˈaːħid ʔitnˈeːn talˈaːta ʔarbˈaʕa "
+                               "xˈamsa sˈitta sˈabʕa tamˈanja"),
+        ])
+        self.assertEqual(len(g2p()("رقم البيت 02-23456789").split()), 12)
+        self.assertEqual(len(g2p()("رقم الكارت 1234 5678 9012 3456").split()), 18)
+
+    def test_quantities_stay_cardinals(self):
+        self.check([
+            ("19500 جنيه", "tisaʕtˈaːʃar ʔˈalf wu xumsumˈijja ɡinˈeːh"),
+            ("ابعت على 3 أرقام", "ʔˈibʕat ʕˈala tˈalat ʔarʔˈaːm"),
+            ("بنسخنه على 180 درجة", "binsaxxˈanu ʕˈala mˈijja wu tamanˈiːn dˈaraɡa"),
+            ("2008 2008 2008 2008", "ʔalfˈeːn wu tamˈanja ʔalfˈeːn wu tamˈanja ʔalfˈeːn wu tamˈanja "
+                                    "ʔalfˈeːn wu tamˈanja"),
+        ])
+
+    def test_fixed_abbreviations(self):
+        self.check([
+            ("ص.ب 123", "sondˈuːʔ barˈiːd mˈijja wu talˈaːta wu ʕiʃrˈiːn"),
+            ("500 ق.م", "xumsumˈijja ʔˈabl ilmilˈaːd"),
+            ("ج.م.ع", "ɡumhurˈijjit mˈɑsr ilʕarabˈijja"),
+        ])

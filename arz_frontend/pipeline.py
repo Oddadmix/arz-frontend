@@ -54,7 +54,7 @@ _ARTICLE_VOWEL = re.compile(r"^(ʔ?[ie]l|(?:w[iuo]|fi|fa|bi|ka|li)l)(?=[aeiouɑ]
 # after these a perfect-looking word is a noun (فيه قطع, من غير شغل)
 _NOUN_BEFORE = frozenset("فيه فى في من على علي عن بعد قبل بدون غير زي مفيش مافيش ولا أي اي".split())
 # a pronoun clitic ending the word: the stem's long vowel loses the stress
-_CLITIC_END = re.compile("(?:ها|هم|كم|نا|ني|لي|له|لها|لك|لكم|لهم|لنا|تك|تي|ته)$")
+_CLITIC_END = re.compile("(?:ها|هم|كم|نا|ني|لي|له|لها|لك|لكم|لهم|لنا|تك|تي|ته|ية|يه|يات|يين)$")
 _FINAL_YA = re.compile("ي[\u064B-\u0652]*$")
 # what the arz voice emits for Arabic letters (0 other symbols in 61k corpus
 # phrases); anything else is a fallback reading

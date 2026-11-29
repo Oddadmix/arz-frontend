@@ -101,6 +101,7 @@ class Unit:
     future: bool = False                   # the MSA future سـ: espeak reads the host
     li_host: str = ""                      # verb + لي read as host + -li (تقولي tiʔulli)
     noun_of: str = ""                      # read as the noun: espeak of ال + word, less ال
+    loan: bool = False                     # an Arabic-script loan: its long vowels are lexical
     unstressed: set = field(default_factory=set)   # word indices left unstressed
 
 
@@ -838,6 +839,8 @@ def _loan(words, i):
         if not stem:
             continue
         for n, key in ((2, f"{stem} {nxt}" if nxt else None), (1, stem)):
+            if n == 1 and len(stem) <= 3 and prefix in ("ب", "ل", "ف"):
+                continue                # بنت is bint, not bi + نت; بروج, بشير are words
             if key and key in L.ARABIC_LOANS:
                 ipa = L.ARABIC_LOANS[key].split()
                 if prefix:
@@ -883,7 +886,7 @@ def _units(clause, slots):
             n, prefix, ipa = loan
             txt = " ".join(words[i:i + n])
             units.append(Unit(prefix + JOINER, fixed=True, ipa=ipa, prefix=prefix, hand=True,
-                              display=txt))
+                              display=txt, loan=True))
             i += n
             continue
         for ph in _PHRASE_FIRST.get(b, ()):

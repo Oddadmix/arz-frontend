@@ -272,8 +272,9 @@ def is_k_suffix(word: str) -> bool:
         return False
     if w == "لك":
         return True
-    if _DEFINITE.match(w) and not w.startswith(("لك", "للك")):
-        return False
+    m = _DEFINITE.match(w)
+    if m and not w.startswith(("لك", "للك")) and len(w) - m.end() >= 2:
+        return False                # (بالك, حالك: no stem after the "article")
     if w in _K_STEM or _strip_clitic(w) in _K_STEM:
         return False
     # بالبنك / لشباك: a proclitic on a stem-ك noun (not on a verb root: ولادك is
@@ -515,13 +516,30 @@ def dative_li_host(w, lex=None):
     """True when w is a verb in ـل + ي that also reads as the masculine +
     the 1s dative لي (تقولي tiʔulli, قولي ʔulli, بتشيلي): the host without
     the ي is a masculine imperfect or imperative."""
-    from .lexicon import P23, IMPMS, P3MS
+    from .lexicon import P23, IMPMS, P3MS, NOUN, NPOSS, ADJF, ADJM, ADJP
     if not w.endswith("لي") or w.endswith("يلي") or len(w) < 4:
         return False
+    if lex is not None and (lex.tag(w) & (NOUN | NPOSS | ADJF | ADJM | ADJP) or w in lex.adjectives):
+        return False                # بالي my mind, عالي high, مالي what's it to me
     host = w[:-1]
     if lex is not None and lex.tag(host) & (P23 | IMPMS | P3MS):
         return True
     return bool(re.match(r"^(?:و|ف)?(?:ب|ه|م|ما)?ت[\u0621-\u064A]{2,}ل$", host)) or host in ("قول", "شيل")
+
+
+def _imp_fs_like(w, lex):
+    """w is an ms imperative + the fs ـي (روحي, اسألي, قومي), whatever else
+    the spelling may be (روحي my soul, اسألي ask-me)."""
+    from .lexicon import IMPMS, NOUN, NPOSS, ADJF, ADJM, ADJP
+    if w in FEM_FORMS:
+        return True
+    if lex is None or not w.endswith("ي") or len(w) < 3 or lex.tag(w) & (NOUN | NPOSS | ADJF | ADJM | ADJP):
+        return False                # (عيني عيني: my eye)
+    if lex.is_ambiguous(w) and (lex.default_kind(w) or ("",))[0] not in ("imp", "impf", "perf"):
+        return False                # the voice's reading is a noun (عيني ʕeːni)
+    h = w[:-1]
+    return bool(lex.tag(h) & IMPMS) or lex.is_ambiguous(h) and any(
+        f.tense == "imp" and f.person == "ms" and not f.clitics for _, fl in lex.form_rows(h) for f in fl)
 
 
 def _is_2fs_form(w, lex=None):
@@ -610,7 +628,8 @@ def addressee_cues(words, lex=None, qmarks=None):
         nxt2 = words[i + 2] if i + 2 < n and nxt and words[i + 2] != _PAUSE else ""
         if w in FEM_PRON:
             fem += 2
-        elif w in SECOND_PRON and nxt:
+        elif (w in SECOND_PRON or w in SECOND_CONJ) and nxt:
+            # (إنك تعبانة / عشانك زعلانة: after that-you the predicate is the addressee's too)
             if nxt.startswith("ال") and re.search("[ةه]$", nxt) and len(nxt) > 4 and \
                     _is_fem_adj(nxt[2:], lex):
                 fem += 2                    # إنت الوحيدة اللي ...
@@ -621,6 +640,8 @@ def addressee_cues(words, lex=None, qmarks=None):
                     nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_masc_adj(nxt2, lex):
                 masc += 2
         f2 = _is_2fs_form(w, lex)
+        if not prev and nxt and _imp_fs_like(w, lex) and _imp_fs_like(nxt, lex):
+            fem += 1                    # روحي اسألي, قومي نامي: two fs imperatives in a row
         if f2:
             fem += f2
         elif prev in _ADDR_ADJ_BEFORE and prev not in SECOND_PRON and prev not in FEM_PRON \
@@ -721,6 +742,23 @@ NEWS_VERBS = frozenset("""
 قدم أطلق اطلق استضاف نظم واصل أعربت أعرب اعرب أفاد افاد ذكر قال أضاف اضاف دعا حذر هدد
 استقبل افتتح ناقش بحث تابع تلقى أجرى اجرى اتخذ أقر اقر صرح أبدى ابدى نجح فاز خسر
 """.split())
+_BROKEN_PL = re.compile(r"^(?:[أا][\u0621-\u064A]{2}ا[\u0621-\u064A]"     # أفعال: أسعار أخبار
+                        r"|[\u0621-\u064A]{2}و[\u0621-\u064A]"            # فعول: هدوم فلوس دروس
+                        r"|[\u0621-\u064A]وا[\u0621-\u064A]ي?[\u0621-\u064A]"  # فواعل: شوارع
+                        r"|م[\u0621-\u064A]ا[\u0621-\u064A]ي?[\u0621-\u064A])$")  # مفاعل(يل): مشاكل مصاريف
+
+
+def _fem_capable(w):
+    """A noun (with or without ال) that can be the subject of a 3fs verb: a
+    ة / -ات noun, a feminine noun, or a broken plural (non-human plurals take
+    the 3fs: الأسعار زادت, الهدوم نشفت). A bare masculine singular (الشغل,
+    الأكل) cannot: خلصت الشغل is "I finished the work"."""
+    st = w[2:] if w.startswith("ال") else w
+    if w in FEM_NOUNS or re.search("(?:[ةه]|ات)$", st):
+        return True
+    return bool(_BROKEN_PL.match(st)) and w not in _HUMAN_PL
+
+
 _HUMAN_PL = frozenset("الناس الولاد العيال الرجالة الشباب الستات البنات الطلبة الأهالي الاهالي الجماعة".split())
 # time / measure nouns: an adverbial after an intransitive verb (فضلت ساعة)
 _TIME_NOUNS = frozenset("""
@@ -807,7 +845,7 @@ def verb_person(w, lex=None):
     """The person of a verb form that shows it unambiguously (paradigm tags,
     then the imperfect prefixes بيـ / بتـ / بنـ): '3fs' '2fs' '1s' '3ms'
     '23' (بتـ: 2ms or 3fs) 'pl' or None."""
-    from .lexicon import P3FS, P2FS, P1S, P3MS, P23, PPL
+    from .lexicon import P3FS, P2FS, P1S, P3MS, P23, PPL, NOUN, NPOSS, ADJF, ADJM, ADJP
     if w in _NOT_IMPF or w.startswith("ال") or len(w) < 3:
         return None
     if lex is not None and lex.is_ambiguous(w):
@@ -819,8 +857,8 @@ def verb_person(w, lex=None):
             return p
     if m & persons:
         return None
-    if len(w) < 4:
-        return None
+    if len(w) < 4 or m & (NOUN | NPOSS | ADJF | ADJM | ADJP):
+        return None                 # بتاعتنا, بتاعتهم: the voice's noun, not a بتـ imperfect
     if _IMPF_3MS.match(w):
         return "pl" if w.endswith(("و", "وا")) else "3ms"
     if _IMPF_T.match(w) and not w.endswith("ة"):
@@ -847,7 +885,13 @@ class Target:
 
 def is_t_target(w, ipa, lex=None):
     """True when the word is a 1s/2ms perfect that has 3fs / 2fs readings:
-    in the voice's lexicon (also with a clitic), or by the ت shape rule."""
+    in the voice's lexicon (also with a clitic), or by the ت shape rule.
+    A spelling the paradigm lexicon has only as a noun (بتاعتك, بتاعته: the
+    possessive bitaːʕa + clitic) is never one."""
+    from .lexicon import NOUN, NPOSS
+    if lex is not None and lex.tag(w) & (NOUN | NPOSS) and not lex.tag(w) & _VERB_TAGS \
+            and not lex.is_ambiguous(w):
+        return False
     if lex is not None:
         for cand in (w, w[1:] if w[:1] in "وف" and len(w) > 3 else None):
             if cand and lex.is_ambiguous(cand) and (lex.alternative(cand, "3fs")
@@ -926,7 +970,14 @@ def plan(seq, addressee, lex=None):
                                           and len(words[j - 1]) > 3 and not _is_fem_adj(words[j - 1], lex)
                                           and words[j - 1] not in _TIME_NOUNS):
                 return "3fs"
+            if same_clause(j - 1, i) and w.startswith("ال") and words[j - 1] not in _HUMAN_PL \
+                    and _BROKEN_PL.match(words[j - 1]) and j == i - 1 \
+                    and (j - 1 == 0 or not same_clause(j - 2, i) or words[j - 2] in _CLAUSE_OPEN):
+                return "3fs"            # أسعار الخضار ارتفعت: a non-human plural head
             if _is_fem_subject(w, lex, strict=not opens, opening=opens):
+                return "3fs"
+            if opens and j == i - 1 and w in FEMALE_NAMES and not w.startswith("ال") \
+                    and w not in _CLAUSE_OPEN and w not in _NAME_FUNCTION:
                 return "3fs"
             if _is_masc_subject(w):
                 return "3ms"
@@ -965,6 +1016,8 @@ def plan(seq, addressee, lex=None):
                     return None
                 if _is_fem_subject(words[k], lex) or same_clause(k - 1, i) and words[k - 1] in _FEM_HEADS:
                     return "3fs"
+                if words[k].startswith("ال") and _fem_capable(words[k]) and not _is_masc_subject(words[k]):
+                    return "3fs"            # الفلوس اللي معايا خلصت (a non-human plural)
                 if _is_masc_subject(words[k]):
                     return "3ms"
                 return None
@@ -1000,15 +1053,21 @@ def plan(seq, addressee, lex=None):
                     or w.startswith("ال") and w.endswith("ات")
                     # زادت الأسعار: a non-human plural after a verb of change
                     or lemma(words[i]) in CHANGE_VERBS and w.startswith("ال") and len(w) > 4
-                    and not _is_masc_subject(w) and w not in _HUMAN_PL):
+                    and not _is_masc_subject(w) and w not in _HUMAN_PL and _fem_capable(w)):
                 return "3fs"              # حصلت مشكلة, وصلت الرسالة, خلصت الامتحانات
             if steps == 0 and lemma(words[i]) in NEWS_VERBS and w.startswith("ال") and len(w) > 4 and (
                     re.search("[ةه]$", w) or w.endswith("ات")) and not _is_fem_adj(w[2:], lex):
                 return "3fs"              # أصدرت النقابة بيان, أعلنت الشركة
             # a construct subject: أطلقت إدارة الموقع, تراجعت مبيعات الشركة
             nx = words[j + 1] if same_clause(j + 1, i) else ""
+            lm = lemma(words[i]) or ""
+            if steps == 0 and lm in CHANGE_VERBS and lm[:1] in "اتإ" and not w.startswith("ال") \
+                    and len(w) >= 3 and nx.startswith("ال") and w not in _TIME_NOUNS and w not in _ADVERBS \
+                    and not _is_masc_subject(w) and not _is_fem_adj(w, lex) and not pron_person(w):
+                return "3fs"
             if steps == 0 and (lemma(words[i]) in NEWS_VERBS or lemma(words[i]) in CHANGE_VERBS) \
-                    and not w.startswith("ال") and re.search("(?:[ةه]|ات)$", w) and len(w) > 3 \
+                    and not w.startswith("ال") and (re.search("(?:[ةه]|ات)$", w) or _BROKEN_PL.match(w)) \
+                    and len(w) > 3 \
                     and nx.startswith("ال") and not _is_fem_adj(w, lex) and w not in _TIME_NOUNS:
                 return "3fs"
             if _is_masc_subject(w):
@@ -1135,6 +1194,10 @@ def plan(seq, addressee, lex=None):
     return out
 
 
+# names that are also function words or common words of a clause opening
+# (لما when, هنا here, مني from me, ست lady, سما sky ...): never a subject cue
+_NAME_FUNCTION = frozenset("لما هنا على علي علا مني منى هدي هدى لين ست سما حياة عهد فجر صباح ضحى جنة جنه".split())
+
 _POLITE = frozenset("سمحت سمحتي سمحتوا فضلك فضلكم فضلكو".split())
 # intransitive lemmas: before a definite noun they are a perfect with
 # its subject (مر الوقت), not an order
@@ -1160,7 +1223,8 @@ _ONE_S_BEFORE = frozenset("""
 _NO_OBJECT_AFTER = frozenset("""
 في فى من على علي عن مع ب خلاص خالص تماما تماماً بسرعة بسرعه أوي اوي كمان برضه لسه بقى بقا خلاص
 امبارح النهارده النهاردة دلوقتي بدري متأخر بالليل الصبح عشان علشان لما لو و ف ومش ومن وفي
-""".split())
+الحمد خلاص أخيرا اخيرا
+""".split()) | {"الحمد لله"}
 
 
 def _subject_like(w, lex):
@@ -1183,8 +1247,8 @@ def _form_cues(seq, words, clause_of, out, lex):
     n = len(words)
     for i in range(n):
         w = words[i]
-        if seq[i][2] is None or not lex.is_ambiguous(w):
-            continue
+        if seq[i][2] is None or not lex.is_ambiguous(w) or lex.voice_is_other(w) and w in lex.adjectives:
+            continue                    # (الحل سهل: the voice's sahl is the adjective, not a verb)
         prev = words[i - 1] if i and clause_of[i - 1] == clause_of[i] else ""
         nxt = words[i + 1] if i + 1 < n and clause_of[i + 1] == clause_of[i] else ""
         rows = lex.form_rows(w)
@@ -1192,7 +1256,22 @@ def _form_cues(seq, words, clause_of, out, lex):
         has1 = any(f.lemma.endswith("#I") for f in feats)
         has2 = any(f.lemma.endswith("#II") for f in feats)
         subj = _subject_like(prev, lex)
-        if has1 and has2 and subj and (not nxt or nxt in _NO_OBJECT_AFTER):
+        if subj and lex.voice_is_other(w) and not w.endswith(("ت", "و", "وا")) and w[:1] not in "تينأابه" \
+                and (prev.endswith("ة") or prev.startswith("ال") and prev.endswith("ه")) and _fem_capable(prev):
+            continue                    # الإجابة غلط: a bare 3ms cannot agree with a feminine subject
+        if not subj and out[i].person == "3fs":
+            j = i - 1
+            while j >= 0 and j >= i - 6 and clause_of[j] == clause_of[i]:
+                wj = words[j]
+                if wj in _CLAUSE_OPEN or verb_person(wj, lex):
+                    break
+                subj = _subject_like(wj, lex)
+                if subj:
+                    break
+                j -= 1
+        if has1 and has2 and subj and subj != "human" and (not nxt or nxt in _NO_OBJECT_AFTER) \
+                or has1 and has2 and subj and subj == "human" and subj == _subject_like(prev, lex) \
+                and (not nxt or nxt in _NO_OBJECT_AFTER):
             out[i].form1 = True
             if not out[i].person and not out[i].form:
                 out[i].form = "formI"
@@ -1214,6 +1293,8 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
         w = words[i]
         if seq[i][2] is None or not (lex.is_ambiguous(w) or w in lex.shadda_only) or out[i].person:
             continue
+        if w in _IMP_OPENERS:
+            continue                    # طب / طيب / خلاص open the order; they are not one
         kind = lex.default_kind(w)
         if kind is None:
             continue
@@ -1332,6 +1413,11 @@ def word_senses(seq, lex=None):
             out[i] = re.sub("kull$", "kul", ipa)
         elif w == "برد" and (pron_person(prev) in ("3ms",) or prev.startswith("ال") and (i < 2 or seq[i - 2][3] != c)):
             out[i] = re.sub("bard$", "birid", ipa)
+        elif w0 == "ضهر" and w != w0 and len(w) - len(w0) <= 3 and (
+                prev in _NOON_BEFORE or prev_num or nxt in _NOON_AFTER or prev.startswith("الساع")
+                or re.search("صل[يى]", prev)):
+            # بعد الضهر / صلاة الضهر / 3 الضهر: noon ḍuhr, not the back ḍahr
+            out[i] = re.sub(r"d([ɑa])hr", "dohr", ipa)     # (u next to the emphatic: o)
         elif w in ("حاجة", "حاجه") and prev == "يا":
             out[i] = re.sub("ħaːɡa$", "ħaɡɡa", ipa)
         elif w in ("بيه", "وبيه") and re.search("biːh$", ipa) and (prev in ("يا", "باشا") or
@@ -1351,6 +1437,11 @@ def word_senses(seq, lex=None):
     return out
 
 
+_NOON_BEFORE = frozenset("""
+بعد قبل صلاة صلاه لحد لغاية لغايه من وقت أذان اذان آذان النهارده النهاردة بكرة بكره امبارح إمبارح
+الساعة الساعه واحدة واحده اتنين تلاتة تلاته أربعة اربعة خمسة اتناشر حداشر
+""".split())
+_NOON_AFTER = frozenset("والعصر والمغرب كده بالظبط".split())
 _NUMBER_WORDS = frozenset("""
 خمسين عشرين تلاتين أربعين اربعين ستين سبعين تمانين تسعين واحد اتنين تلاتة أربعة خمسة ستة سبعة
 تمانية تسعة عشرة

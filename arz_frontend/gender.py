@@ -196,6 +196,12 @@ _CLAUSE_OPEN = frozenset("""
 يعني حتى حتي كأن كإن ولكن أما اما بينما لحد لغاية لغايه ده دي
 """.split())
 _REL = frozenset("اللي اللى الي إللي".split())
+# definite adverbials of time / place opening a clause (الصبح صحيت بدري)
+_DEF_TIME = frozenset("""
+النهارده النهاردة الصبح الضهر العصر المغرب الليلة الليله السنة السنه الأسبوع الاسبوع الشهر
+الأول الاول التاني الآخر الاخر الحمد الآن الان البارح امبارح البارحة الأيام الايام الساعة
+الساعه البيت الشغل المدرسة الجامعة الشارع الحمام المطبخ هنا اليوم الوقت المرة المره
+""".split())
 _ME = frozenset("بيا ليا عليا معايا فيا مني عندي وراي".split())
 _GOD = frozenset("الله ربنا والله وربنا".split())
 _DEMONSTRATIVE = frozenset("ده دي دا دول دى ديه دة".split())
@@ -886,6 +892,12 @@ def plan(seq, addressee, lex=None):
                 return "3fs"
             if _is_masc_subject(w):
                 return "3ms"
+            # الأسعار زادت, الأخبار انتشرت: a definite noun opening the clause
+            # before a bare ت-perfect is its subject (a masculine one would take
+            # the bare 3ms; a fronted object would leave a clitic on the verb)
+            if opens and j == i - 1 and w.startswith("ال") and len(w) > 4 and words[i].endswith("ت") \
+                    and w not in _DEF_TIME and not _is_fem_adj(w[2:], lex) and w not in _HUMAN_PL:
+                return "3fs"
             if verb_person(w, lex) or (seq[j][2] is not None and is_t_target(w, seq[j][2], lex)):
                 return None           # another verb: its subject is not ours
             if w in _CLAUSE_OPEN:

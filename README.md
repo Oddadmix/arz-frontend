@@ -55,6 +55,15 @@ elision="host"|"previous"|"off", construct=True, epenthesis=False, strict=None)`
   -et after ħ / ʕ / an emphatic, as the voice writes it (`جامعة القاهرة`
   `ɡˈamʕet`). Never before an adjective (`كمية كبيرة`, `عربية حمرا`), a
   pronoun, a pause; not after an elative/quantifier, not on adverbs.
+* **Round 3**: ولا is walla "or" and wala only after a negation (لا ده ولا
+  ده, ولا حاجة); a verb + لي spelled like a 2fs (تقولي) is half a cue and,
+  for a masculine or unmarked addressee, the masculine + dative (tiʔulli);
+  imperative homographs from the lexicon rows (shadda-free keys: شد الباب
+  وراك ʃidd; لازم اكتب ʔaktib; noun-read lemmas هو فكر fakkar); 3fs before a
+  news-register subject (أصدرت النقابة) or a non-human plural (انتشرت
+  الأخبار, الأسعار زادت); a number after يوم / رقم / صفحة is absolute; the
+  construct 100 is mit; the adjectival construct قليلة الأدب; a word ending
+  in a pronoun clitic shortens its unstressed long vowel.
 * **Written numerals**: `خمسمية` xumsumijja, `تلاتة أيام` talat tijjaːm; the
   MSA future `سيتم` sajatimm, `ستتوقف` satatwaqqaf.
 * **CC#C epenthesis** (`كل حاجة` -> `kˈulli ħˈaːɡa`) is off by default: the

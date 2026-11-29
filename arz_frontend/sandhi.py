@@ -180,9 +180,12 @@ def construct_state(units, lex=None):
         if prev in PREDICATE_BEFORE or prev in QUANT_BEFORE or elative or \
                 (prev, w) in IDIOMS or prev == "يا":
             continue                    # أهم حاجة الناس, كل حاجة, على فكرة الموضوع, يا حلوة
-        if w in ("شوية", "شويه") and prev and (verb_person(prev, lex) or prev in _VERBISH):
-            continue                    # استنى شوية الأكل يخلص: شوية is an adverb
         n = _bare(nxt.text)
+        if w in ("شوية", "شويه") and prev and (verb_person(prev, lex) or prev in _VERBISH) and (
+                nxt.fixed or n.startswith("ال") or n in FUNCTION or _is_adjective(n, lex)
+                or verb_person(n, lex) or (lex is not None and lex.is_ambiguous(n))):
+            continue                    # استنى شوية الأكل يخلص: شوية is an adverb
+                                        # (اشربي شوية مية: before a bare noun, a measure)
         w0 = w[1:] if w[:1] in "وف" and len(w) > 4 else w
         if pron_person(n) or n in FUNCTION or (n[:1] == "و" and len(n) > 2 and n not in KIN):
             continue                    # كل سنة وانتي طيبة: a pronoun, و ... is no partner
@@ -325,8 +328,10 @@ def elide_article(units, placement="host"):
             continue
         cons = m.group(2) or "l"
         rest = m.group(3) if m.group(2) is None else cons + m.group(3)
-        if re.match(r"[" + V + r"]", rest):
+        if re.match(r"[" + V + r"]", rest) and not _WASL.match(rest):
             rest = "ʔ" + rest          # a vowel-initial host keeps its glottal
+            # (not a hamzat-al-waṣl host, i + a cluster: في الامتحان fi limtiħaːn,
+            # as the voice reads للامتحان lilimtiħaːn)
         if placement == "previous":
             prev.ipa[-1] = prev.ipa[-1] + cons          # fil beːt, fiʃ ʃaːriʕ
             u.ipa[0] = rest
@@ -334,6 +339,7 @@ def elide_article(units, placement="host"):
             u.ipa[0] = cons + rest                       # fi lbeːt, fi ʃʃaːriʕ
 
 
+_WASL = re.compile(r"^[ie][^" + V + r"ːˈˌʔ][^" + V + r"ːˈˌ]")
 _FINAL_CC = re.compile(r"[^" + V + r"ːˈˌ][^" + V + r"ːˈˌ]$")
 _INITIAL_C = re.compile(r"^[^" + V + r"ːˈˌ]")
 

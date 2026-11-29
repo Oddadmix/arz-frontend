@@ -272,8 +272,9 @@ def is_k_suffix(word: str) -> bool:
         return False
     if w == "لك":
         return True
-    if _DEFINITE.match(w) and not w.startswith(("لك", "للك")):
-        return False
+    m = _DEFINITE.match(w)
+    if m and not w.startswith(("لك", "للك")) and len(w) - m.end() >= 2:
+        return False                # (بالك, حالك: no stem after the "article")
     if w in _K_STEM or _strip_clitic(w) in _K_STEM:
         return False
     # بالبنك / لشباك: a proclitic on a stem-ك noun (not on a verb root: ولادك is
@@ -515,9 +516,11 @@ def dative_li_host(w, lex=None):
     """True when w is a verb in ـل + ي that also reads as the masculine +
     the 1s dative لي (تقولي tiʔulli, قولي ʔulli, بتشيلي): the host without
     the ي is a masculine imperfect or imperative."""
-    from .lexicon import P23, IMPMS, P3MS
+    from .lexicon import P23, IMPMS, P3MS, NOUN, NPOSS, ADJF, ADJM, ADJP
     if not w.endswith("لي") or w.endswith("يلي") or len(w) < 4:
         return False
+    if lex is not None and (lex.tag(w) & (NOUN | NPOSS | ADJF | ADJM | ADJP) or w in lex.adjectives):
+        return False                # بالي my mind, عالي high, مالي what's it to me
     host = w[:-1]
     if lex is not None and lex.tag(host) & (P23 | IMPMS | P3MS):
         return True
@@ -610,7 +613,8 @@ def addressee_cues(words, lex=None, qmarks=None):
         nxt2 = words[i + 2] if i + 2 < n and nxt and words[i + 2] != _PAUSE else ""
         if w in FEM_PRON:
             fem += 2
-        elif w in SECOND_PRON and nxt:
+        elif (w in SECOND_PRON or w in SECOND_CONJ) and nxt:
+            # (إنك تعبانة / عشانك زعلانة: after that-you the predicate is the addressee's too)
             if nxt.startswith("ال") and re.search("[ةه]$", nxt) and len(nxt) > 4 and \
                     _is_fem_adj(nxt[2:], lex):
                 fem += 2                    # إنت الوحيدة اللي ...
@@ -847,7 +851,13 @@ class Target:
 
 def is_t_target(w, ipa, lex=None):
     """True when the word is a 1s/2ms perfect that has 3fs / 2fs readings:
-    in the voice's lexicon (also with a clitic), or by the ت shape rule."""
+    in the voice's lexicon (also with a clitic), or by the ت shape rule.
+    A spelling the paradigm lexicon has only as a noun (بتاعتك, بتاعته: the
+    possessive bitaːʕa + clitic) is never one."""
+    from .lexicon import NOUN, NPOSS
+    if lex is not None and lex.tag(w) & (NOUN | NPOSS) and not lex.tag(w) & _VERB_TAGS \
+            and not lex.is_ambiguous(w):
+        return False
     if lex is not None:
         for cand in (w, w[1:] if w[:1] in "وف" and len(w) > 3 else None):
             if cand and lex.is_ambiguous(cand) and (lex.alternative(cand, "3fs")
@@ -1214,6 +1224,8 @@ def _homographs(seq, words, clause_of, out, lex, addressed):
         w = words[i]
         if seq[i][2] is None or not (lex.is_ambiguous(w) or w in lex.shadda_only) or out[i].person:
             continue
+        if w in _IMP_OPENERS:
+            continue                    # طب / طيب / خلاص open the order; they are not one
         kind = lex.default_kind(w)
         if kind is None:
             continue

@@ -1,0 +1,11 @@
+# sentence	target	expected	cue -- homographs and ولا (my own sentences)
+اقفل الباب وراك بسرعة	اقفل	ʔiʔfil	imp_default
+حط الشنطة هنا لو سمحت	حط	ħott	imp
+يا أحمد، رد على التليفون	رد	rudd	imp_voc
+هو رد عليا امبارح	رد	radd	perf_subj
+لازم اكتب الجواب النهارده	اكتب	ʔaktib	1s_after_lazim
+عايز شاي ولا قهوة؟	ولا	walla	walla_alt
+هتيجي ولا لأ؟	ولا	walla	walla_or_not
+لا ده ولا ده	ولا	wala	wala_nor
+مش عايز ولا حاجة	ولا	wala	wala_not_even
+ولا يهمك يا صاحبي	ولا	wala	wala_idiom

@@ -32,7 +32,7 @@ HUNDREDS = {1: "mijja", 2: "miteːn", 3: "tultumijja", 4: "rubʕumijja", 5: "xum
 # construct forms (before a counted noun)
 CONSTRUCT = {3: "talat", 4: "ʔarbaʕ", 5: "xamas", 6: "sitt", 7: "sabaʕ", 8: "taman",
              9: "tisaʕ", 10: "ʕaʃar"}
-CONSTRUCT_HUNDREDS = {1: "miːt", 2: "miteːn", 3: "tultumiːt", 4: "rubʕumiːt",
+CONSTRUCT_HUNDREDS = {1: "mit", 2: "miteːn", 3: "tultumiːt", 4: "rubʕumiːt",
                       5: "xumsumiːt", 6: "suttumiːt", 7: "subʕumiːt", 8: "tumnumiːt",
                       9: "tusʕumiːt"}
 DIGITS = ONES[:10]

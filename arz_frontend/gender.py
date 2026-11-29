@@ -504,15 +504,56 @@ _NOT_2FS = frozenset("""
 """.split()) - {"سيبي"}
 
 
+def dative_li_host(w, lex=None):
+    """True when w is a verb in ـل + ي that also reads as the masculine +
+    the 1s dative لي (تقولي tiʔulli, قولي ʔulli, بتشيلي): the host without
+    the ي is a masculine imperfect or imperative."""
+    from .lexicon import P23, IMPMS, P3MS
+    if not w.endswith("لي") or w.endswith("يلي") or len(w) < 4:
+        return False
+    host = w[:-1]
+    if lex is not None and lex.tag(host) & (P23 | IMPMS | P3MS):
+        return True
+    return bool(re.match(r"^(?:و|ف)?(?:ب|ه|م|ما)?ت[\u0621-\u064A]{2,}ل$", host)) or host in ("قول", "شيل")
+
+
 def _is_2fs_form(w, lex=None):
-    """An explicitly 2fs word (a verb of the 2fs, a ـكي pronoun)."""
+    """How surely w is an explicitly 2fs word: 1 (a 2fs form of the paradigm
+    lexicon, a ـكي pronoun, the listed forms), 0.5 (a 2fs verb + ي whose
+    spelling is also the masculine + dative لي: تقولي tiʔuːli / tiʔulli,
+    قولي, تشيلي), 0. A half cue never turns a sentence feminine on its own
+    (the threshold is 1): it needs a second cue."""
     from .lexicon import P2FS, K2FS
     if w in FEM_FORMS:
-        return True
+        return 1
     if (_FEM_KI.match(w) and not _KI_NOT.search(w) or _FEM_IKI.search(w)) and not w.startswith("ال"):
-        return True
+        return 1
     if w in _NOT_2FS or (len(w) > 4 and w[0] in "وف" and w[1:] in _NOT_2FS):
-        return False
+        return 0
+    # a 2fs negative (ما تقلقيش, متتأخريش): ـيش on a t-imperfect; ـليش is
+    # also the masculine + لي (متقوليش matʔulliːʃ)
+    if re.match("^(?:م|ما)?ت[\u0621-\u064A]{2,}يش$", w):
+        return 0.5 if w.endswith("ليش") else 1
+    if lex is None or w.startswith("ال") or lex.is_ambiguous(w):
+        return 0
+    m = lex.tag(w)
+    # ـكي: only that spelling is 2fs (ملاك, شفتك are read -ak as well)
+    if m & K2FS and not w.endswith("ك") and not w.endswith("كش"):
+        return 1
+    if not m & P2FS:
+        return 0
+    # verb + لي merged with a final ـول / ـال / ـيل stem (تقولي = tiʔul-li)
+    if w.endswith("لي") and not w.endswith("يلي"):
+        return 0.5                      # تقولي, قولي, تشيلي: stem-ل + ي = stem + لي
+    mm = re.match("^(.*[^ي])ي((?:ه|ها|هم|نا|ني|لي|له|لها|لنا|لهم|ش|نيش|ليش|هاش|هوش|هومش)?)$", w)
+    if mm and len(mm.group(1)) >= 2:
+        stem = mm.group(1)
+        # the same word without the 2fs ي is another form (تعرفي / تعرف,
+        # اعمليه / اعمله, ما تقلقيش / تقلق, متخافيش / تخاف)
+        hosts = {stem + mm.group(2), stem, re.sub("^(?:م|ما)", "", stem)}
+        if any(h and (lex.tag(h) or lex.is_ambiguous(h) or h in lex.verbs) for h in hosts):
+            return 1
+    return 1
     if lex is not None and not w.startswith("ال") and not lex.is_ambiguous(w):
         m = lex.tag(w)
         # ـكي: only that spelling is 2fs (ملاك, شفتك are read -ak as well)
@@ -557,8 +598,9 @@ def addressee_cues(words, lex=None, qmarks=None):
             elif _is_masc_adj(nxt, lex) or \
                     nxt in ("مش", "لسه", "لسة", "كمان", "برضه") and _is_masc_adj(nxt2, lex):
                 masc += 2
-        if _is_2fs_form(w, lex):
-            fem += 1
+        f2 = _is_2fs_form(w, lex)
+        if f2:
+            fem += f2
         elif prev in _ADDR_ADJ_BEFORE and prev not in SECOND_PRON and prev not in FEM_PRON \
                 or not prev and nxt not in THIRD_F and nxt not in FIRST_PERSON and nxt not in THIRD_M:
             # عاملة إيه؟ / شكلك تعبانة / لو تعبانة: the addressee's adjective;
@@ -643,6 +685,15 @@ _HUMAN_AT = frozenset("البنات الستات السيدات الطالبات
 CHANGE_VERBS = frozenset("""
 حصل خلص بدأ ابتدى زاد قل نقص غلي غلى اتغير اتحسن باظ ضاع وقع مات اتكسر انكسر اتقطع اتقفل
 اتفتح اتلغى اتأجل اتأخر انتهى اتنشر اتسرق اتحرق ولع هدي برد سخن نشف اتملى فضي
+انتشر تراجع ارتفع انخفض تزايد تحسن تدهور استمر توقف تأخر انهار اشتعل اندلع تصاعد تراكم
+تضاعف تغير تطور تقدم تجدد تكرر عاد ظهر اختفى تأجل ألغي انطلق تواصل استقر هبط
+""".split())
+# news-register verbs whose subject follows them (أصدرت النقابة بيان, أعلنت
+# الوزارة): any definite feminine noun or -ات plural right after is the subject
+NEWS_VERBS = frozenset("""
+أصدر اصدر أعلن اعلن أكد اكد قرر نفى كشف أشار اشار أوضح اوضح طالب رفض وافق نشر شهد سجل حقق
+قدم أطلق اطلق استضاف نظم واصل أعربت أعرب اعرب أفاد افاد ذكر قال أضاف اضاف دعا حذر هدد
+استقبل افتتح ناقش بحث تابع تلقى أجرى اجرى اتخذ أقر اقر صرح أبدى ابدى نجح فاز خسر
 """.split())
 _HUMAN_PL = frozenset("الناس الولاد العيال الرجالة الشباب الستات البنات الطلبة الأهالي الاهالي الجماعة".split())
 # time / measure nouns: an adverbial after an intransitive verb (فضلت ساعة)
@@ -754,12 +805,14 @@ def verb_person(w, lex=None):
 
 class Target:
     """What the context asks of one word: the subject person of a ت-perfect
-    ('3fs' / '2fs' / None) and ʔinti for إنت."""
-    __slots__ = ("person", "inti")
+    ('3fs' / '2fs' / None), ʔinti for إنت, and another lexeme of a homograph
+    (``form``: 'imp' the imperative, '1s' the 1s imperfect)."""
+    __slots__ = ("person", "inti", "form")
 
     def __init__(self):
         self.person = None
         self.inti = False
+        self.form = None
 
 
 def is_t_target(w, ipa, lex=None):
@@ -880,7 +933,7 @@ def plan(seq, addressee, lex=None):
     def subject_after(i):
         j = i + 1
         steps = 0
-        intrans = lemma(words[i]) in INTRANSITIVE
+        intrans = lemma(words[i]) in INTRANSITIVE or lemma(words[i]) in CHANGE_VERBS
         while same_clause(j, i) and steps < 3:
             w = words[j]
             p = pron_person(w)
@@ -896,6 +949,9 @@ def plan(seq, addressee, lex=None):
                     or lemma(words[i]) in CHANGE_VERBS and w.startswith("ال") and len(w) > 4
                     and not _is_masc_subject(w) and w not in _HUMAN_PL):
                 return "3fs"              # حصلت مشكلة, وصلت الرسالة, خلصت الامتحانات
+            if steps == 0 and lemma(words[i]) in NEWS_VERBS and w.startswith("ال") and len(w) > 4 and (
+                    re.search("[ةه]$", w) or w.endswith("ات")) and not _is_fem_adj(w[2:], lex):
+                return "3fs"              # أصدرت النقابة بيان, أعلنت الشركة
             if _is_masc_subject(w):
                 return "3ms"
             if w in _ADVERBS:
@@ -1014,7 +1070,52 @@ def plan(seq, addressee, lex=None):
         for i in range(n):
             if seq[i][2] is not None and words[i] in SECOND_PRON:
                 out[i].inti = True
+    if lex is not None:
+        _homographs(seq, words, clause_of, out, lex, second_ctx or voc_ctx)
     return out
+
+
+# words after which a clause-initial verb is still an order (يلا اقفل, طب شد)
+_IMP_OPENERS = frozenset("""
+و ف يلا يللا ياللا يالا طب طيب بس خلاص وبعدين بعدين ثم معلش لو سمحت سمحتي فضلك فضلكم بقى
+""".split())
+# ... and words after it that make it one (شد الباب بسرعة, حطه هنا لو سمحت)
+_IMP_AFTER = frozenset("""
+بسرعة بسرعه حالا حالاً دلوقتي لو بقى يا هنا هناك كده كويس براحة براحه شوية شويه
+""".split())
+# before these a bare-alif verb is the 1s imperfect (لازم اكتب, عايز اشرب)
+_ONE_S_BEFORE = frozenset("""
+أنا انا لازم عايز عايزة عاوز عاوزة ممكن نفسي محتاج محتاجة عشان علشان لما حاول حاولت قادر
+قادرة مضطر مضطرة خليني سيبني اقدر أقدر مقدرش هقدر بحب بحاول أحب احب كنت بقيت ورحت
+""".split())
+
+
+def _homographs(seq, words, clause_of, out, lex, addressed):
+    """Imperative vs perfect / 1s imperfect, from the sentence: a verb
+    opening its clause with no subject is an order when the sentence speaks
+    to someone (يا ..., إنت, a ـك) or the clause says so (شد الباب بسرعة);
+    a bare-alif imperative after لازم / عايز / أنا ... is the 1s imperfect
+    (لازم اكتب ʔaktib)."""
+    n = len(words)
+    k_words = any(w.endswith(("ك", "كي")) and is_k_suffix(w) for w in words)
+    for i in range(n):
+        w = words[i]
+        if seq[i][2] is None or not lex.is_ambiguous(w) or out[i].person:
+            continue
+        kind = lex.default_kind(w)
+        if kind is None:
+            continue
+        prev = words[i - 1] if i and clause_of[i - 1] == clause_of[i] else ""
+        nxt = words[i + 1] if i + 1 < n and clause_of[i + 1] == clause_of[i] else ""
+        if kind[0] == "imp":
+            if prev in _ONE_S_BEFORE or prev in FIRST_PERSON:
+                out[i].form = "1s"
+            continue
+        opening = not prev or prev in _IMP_OPENERS
+        if not opening or pron_person(nxt) or nxt in _REL:
+            continue
+        if addressed or k_words or nxt in _IMP_AFTER or (i + 2 < n and words[i + 2] in _IMP_AFTER):
+            out[i].form = "imp"
 
 
 def apply(clauses, addressee, lex=None):

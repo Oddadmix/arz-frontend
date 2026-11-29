@@ -275,7 +275,7 @@ class TestNumberWords(unittest.TestCase):
 
     def test_construct(self):
         self.assertEqual(N.construct(3), ["talat"])
-        self.assertEqual(N.construct(100), ["miːt"])
+        self.assertEqual(N.construct(100), ["mit"])
         self.assertEqual(N.construct(300), ["tultumiːt"])
         self.assertIsNone(N.construct(21))
         self.assertIsNone(N.construct(2))
@@ -430,7 +430,7 @@ class TestNumbers(PinCase):
     def test_construct_numerals(self):
         self.check([
             ("3 سنين", "tˈalat sinˈiːn"),
-            ("100 جنيه", "mˈiːt ɡinˈeːh"),
+            ("100 جنيه", "mˈit ɡinˈeːh"),
             ("300 جنيه", "tultumˈiːt ɡinˈeːh"),
             ("200 جنيه", "mitˈeːn ɡinˈeːh"),
             ("150 جنيه", "mˈijja wu xamsˈiːn ɡinˈeːh"),
@@ -533,7 +533,7 @@ class TestNumbers(PinCase):
 class TestAbbreviations(PinCase):
     def test_currency(self):
         self.check([
-            ("100$", "mˈiːt dulˈɑːr"), ("$100", "mˈiːt dulˈɑːr"),
+            ("100$", "mˈit dulˈɑːr"), ("$100", "mˈit dulˈɑːr"),
             ("50 EGP", "xamsˈiːn ɡinˈeːh"), ("70 LE", "sabʕˈiːn ɡinˈeːh"),
             ("20 ج.م", "ʕiʃrˈiːn ɡinˈeːh"), ("15 ج", "xamastˈaːʃar ɡinˈeːh"),
             ("10€", "ʕˈaʃar jˈuːru"),
@@ -914,7 +914,8 @@ class TestContext(PinCase):
         # my own sentences (tests/dev/*.tsv); the expected forms
         # follow the voice's base readings, which move with the espeak tree,
         # so the gate is a rate, and every miss is printed
-        rows = _dev_rows("context_gender.tsv") + _dev_rows("context_gender2.tsv") + _dev_rows("third_fem.tsv")
+        rows = (_dev_rows("context_gender.tsv") + _dev_rows("context_gender2.tsv") + _dev_rows("third_fem.tsv")
+                + _dev_rows("homographs.tsv"))
         got = [self.target_ipa(r[0], r[1]) for r in rows]
         bad = [(r[0], r[2], x) for r, x in zip(rows, got) if x != r[2]]
         for b in bad:
@@ -949,6 +950,24 @@ class TestContext(PinCase):
         for w, want in (("عليك", "ʕalˈeːki"), ("أبوك", "ʔabˈuːki"), ("معاك", "maʕˈaːki")):
             with self.subTest(w=w):
                 self.assertEqual(g(w), want)
+
+    def test_customer_service_masculine_default(self):
+        # تقولي (verb + لي) is not a 2fs cue; يا فندم is neutral: the sentence
+        # stays masculine, and تقولي is read as the masculine + dative tiʔulli
+        t = "تمام يا فندم، أنا فاهم إن حضرتك عندك مشكلة … ممكن بعد إذنك تقولي رقم الحساب"
+        self.assertEqual(self.target_ipa(t, "حضرتك"), "ħɑdritɑk")
+        self.assertEqual(self.target_ipa(t, "عندك"), "ʕandak")
+        self.assertEqual(self.target_ipa(t, "إذنك"), "ʔiznak")
+        self.assertEqual(self.target_ipa(t, "تقولي"), "tiʔulli")
+
+    def test_walla(self):
+        self.assertEqual(self.target_ipa("عايز شاي ولا قهوة؟", "ولا"), "walla")
+        self.assertEqual(self.target_ipa("لا ده ولا ده", "ولا"), "wala")
+        self.assertEqual(self.target_ipa("مش عايز ولا حاجة", "ولا"), "wala")
+
+    def test_imperative_homograph(self):
+        self.assertEqual(self.target_ipa("شد الباب وراك", "شد"), "ʃidd")
+        self.assertEqual(self.target_ipa("هو شد الباب", "شد"), "ʃadd")
 
     def test_malak(self):
         self.assertEqual(self.target_ipa("إنت تعبان؟ مالك", "مالك"), "maːlak")

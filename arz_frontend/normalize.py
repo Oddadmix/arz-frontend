@@ -95,6 +95,7 @@ class Unit:
     display: str = ""
     raw: str = ""                          # what espeak is given, then its output
     future: bool = False                   # the MSA future سـ: espeak reads the host
+    li_host: str = ""                      # verb + لي read as host + -li (تقولي tiʔulli)
     unstressed: set = field(default_factory=set)   # word indices left unstressed
 
 
@@ -283,6 +284,14 @@ def glue(prefix_ipa, words):
     return [prefix_ipa + words[0]] + words[1:]
 
 
+# a number after these names something (day 4, page 10): never a construct
+_LABEL_BEFORE = frozenset("""
+يوم اليوم ويوم ليلة رقم الرقم برقم ورقم صفحة الصفحة صفحه الدور دور الفصل فصل الحلقة حلقة
+سنة السنة سنه الأوضة أوضة غرفة الغرفة شقة الشقة عمارة العمارة بوابة البوابة خط الخط
+المادة مادة الخطوة خطوة نمرة النمرة كود الكود موديل الموديل اصدار إصدار نسخة النسخة
+""".split())
+
+
 def _construct_ok(word):
     return word not in _NO_CONSTRUCT
 
@@ -460,8 +469,11 @@ def _numbers(text, slots):
         words = None
         hour = _HOUR_WORD.search(text[:m.start()])
         nxt = _NEXT_WORD.match(text, m.end())
+        prev = _PREV_WORD.search(text[:m.start()])
         if hour and 1 <= n <= 24:
             words = [N.HOUR[n % 12 or 12]]
+        elif prev and prev.group(1) in _LABEL_BEFORE:
+            words = None                # يوم 4 هسافر, رقم 5, صفحة 10: a label, absolute
         elif nxt and _construct_ok(nxt.group(1)):
             words = N.construct(n)
             if words and nxt.group(1) in _T_PLURAL and n <= 10:

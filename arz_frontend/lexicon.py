@@ -36,7 +36,8 @@ import subprocess
 import sys
 import threading
 
-_PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)")
+_PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)|:imp\.|:impf\.1s")
+_SHADDA = re.compile("[\u064B-\u0652]")
 _TOK = re.compile(r"s\[|t\[|z\[|dH|gH|a\.|i\.|u\.|.")
 _EMPH = frozenset(("s[", "t[", "z[", "dH"))
 _SKIP = frozenset((":", "'", "|", ","))
@@ -117,7 +118,7 @@ def _cache_dir():
 
 
 # bump when _tags changes: the cached dump is keyed on it too
-_TAGS_VERSION = "tags-6"
+_TAGS_VERSION = "tags-7"
 # run in the tree's tools-arz: every candidate of every generated spelling
 _ALL_CANDIDATES = """
 import sys
@@ -195,8 +196,13 @@ class Lexicon:
                     if len(parts) < 3 or not parts[1].split():
                         continue
                     row = parts[1].split()[0] + "\t" + parts[2]
-                    old = self.readings.get(parts[0])
-                    self.readings[parts[0]] = old + "\n" + row if old else row
+                    # the text pass strips harakat (shadda too): شدّ is looked up as شد
+                    for key in dict.fromkeys((parts[0], _SHADDA.sub("", parts[0]))):
+                        old = self.readings.get(key)
+                        if old is None:
+                            self.readings[key] = row
+                        elif row not in old.split("\n"):
+                            self.readings[key] = old + "\n" + row
         except OSError:
             self.readings = {}
         # keep the rows only where a perfect has another person (the readings
@@ -352,6 +358,38 @@ class Lexicon:
                 out[parts[0]].append((parts[1].split()[0], parts[2]))
         return out.items()
 
+    def form_rows(self, spelling):
+        """[(mnemonic, [Feature, ...])] of an ambiguous spelling."""
+        return [(r, [Feature(x.strip()) for x in f.split(",") if ":" in x]) for r, f in self.rows(spelling)]
+
+    def default_kind(self, spelling):
+        """(tense, person) of the voice's first reading, or None."""
+        rs = self.form_rows(spelling)
+        if not rs or not rs[0][1]:
+            return None
+        f = rs[0][1][0]
+        return f.tense, f.person
+
+    def alternative_form(self, spelling, tense, persons, base=None):
+        """The mnemonic of a reading with tense ``tense`` (imp / impf / perf)
+        and a person in ``persons``, with the same clitics as the default (or
+        ``base``) reading; None when there is none, or when the default
+        already is one."""
+        rs = self.form_rows(spelling)
+        if not rs:
+            return None
+        row = next((r for r in rs if r[0] == base), rs[0]) if base else rs[0]
+        if not row[1]:
+            return None
+        d = row[1][0]
+        if any(f.tense == tense and f.person in persons for f in row[1]):
+            return None
+        for r, fl in rs:
+            for f in fl:
+                if f.tense == tense and f.person in persons and _same_clitics(f, d) and r != row[0]:
+                    return r
+        return None
+
     def bases(self, spelling):
         """The mnemonics of the readings espeak may have said for an ambiguous
         spelling (the 1s/2ms perfect rows), the voice's first one first."""
@@ -391,6 +429,10 @@ class Lexicon:
         if person and addressee:
             return self.alternative(spelling, person=person, base=base)
         return None
+
+
+def _same_clitics(f, g):
+    return f.clitics == g.clitics and f.neg == g.neg
 
 
 def _common_prefix(a, b):

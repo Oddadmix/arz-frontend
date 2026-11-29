@@ -216,6 +216,13 @@ class EgyptianG2P:
                     ipa = re.sub(r"maːlik(ʃ?)$", r"maːlak\1", ipa)
                     units[k].ipa = [ipa]
                     seq[k] = (w, raw, ipa, c)
+        # verb + لي spelled like a 2fs (تقولي, قولي, تشيلي): in a sentence for a
+        # masculine (or unmarked) addressee it is the masculine + dative 1s,
+        # tiʔul-li (espeak reads the 2fs tiʔuːli). Single words keep espeak's.
+        if addressee != "f" and len([x for x in seq if x[2]]) > 1:
+            for k, (w, raw, ipa, c) in enumerate(seq):
+                if ipa and gender.dative_li_host(w, lex) and re.search(r"[uiaɑ]ːli$", ipa):
+                    units[k].li_host = w[:-1]
         targets = gender.plan(seq, addressee, lex)
         jobs = []
         for u, t, (w, raw, ipa, _) in zip(units, targets, seq):
@@ -223,6 +230,17 @@ class EgyptianG2P:
                 continue
             k_f = (addressee == "f" and not raw.endswith("كَ") and not gender.k_gender_written(w, lex)
                    or raw.endswith("كِ")) and gender.is_k_suffix(w)
+            if t.form and lex is not None and not t.person:
+                persons = ("fs",) if addressee == "f" else ("ms",)
+                tense = "imp" if t.form == "imp" else "impf"
+                mn = lex.alternative_form(w, tense, persons if t.form == "imp" else ("1s",))
+                if mn is None and t.form == "imp" and addressee == "f":
+                    mn = lex.alternative_form(w, tense, ("ms",))
+                if mn:
+                    jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": mn, "host": None,
+                                 "addr": addressee, "form": True,
+                                 "k_done": bool(k_f and mn.endswith(("ki", "ik")))})
+                    continue
             if t.person or k_f or t.inti:
                 jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": None, "host": None,
                              "addr": addressee})
@@ -236,7 +254,7 @@ class EgyptianG2P:
             return
         need = []
         for j in jobs:
-            if not j["t"].person:
+            if not j["t"].person or j.get("form"):
                 continue
             w = j["w"]
             cands = [(w, None)]
@@ -245,16 +263,28 @@ class EgyptianG2P:
             j["cands"] = cands
             j["known"] = any(lex.is_ambiguous(c) for c, _ in cands)
             for c, _ in cands:
-                bs = lex.bases(c)
-                if len(bs) > 1:
-                    need += ["[[" + lexicon.spread(b) + "]]" for b in bs]
+                need += ["[[" + lexicon.spread(b) + "]]" for b in lex.bases(c)]
                 if _:
                     need.append(c)
+        for j in jobs:
+            if j.get("form"):
+                rows = lex.rows(j["w"])
+                if rows:
+                    j["first"] = "[[" + lexicon.spread(rows[0][0]) + "]]"
+                    need.append(j["first"])
         said = dict(zip(need, self._raw(need))) if need else {}
 
         def plain(x):
             return prepare_word(x.split()[0]) if x and x.split() else ""
 
+        def close(a, b):
+            return difflib.SequenceMatcher(None, a, b).ratio() >= 0.75
+
+        for j in jobs:
+            # a homograph job: only when the voice's default reading is the
+            # lexicon's first row (not a reading of another spelling)
+            if j.get("form") and not (j.get("first") and close(plain(said.get(j["first"], "")), j["u"].ipa[0])):
+                j["mn"] = None
         for j in jobs:
             if not j.get("cands"):
                 continue
@@ -268,18 +298,33 @@ class EgyptianG2P:
                     if not (h and default.endswith(h) and len(default) > len(h)):
                         continue
                     default = h
-                base = None
                 bs = lex.bases(spelling)
-                if len(bs) > 1:
-                    # the reading espeak said, else the closest one (سلمت: espeak
-                    # sallamt, the rows silimt / sallimt)
-                    base = max(bs, key=lambda b: difflib.SequenceMatcher(
-                        None, plain(said.get("[[" + lexicon.spread(b) + "]]", "")), default).ratio())
+                if not bs:
+                    continue
+                # the reading espeak said, else the closest one (سلمت: espeak
+                # sallamt, the rows silimt / sallimt); none close: the rows are
+                # of another word (وصلت weselt vs the Form II وصّلت)
+                base = max(bs, key=lambda b: difflib.SequenceMatcher(
+                    None, plain(said.get("[[" + lexicon.spread(b) + "]]", "")), default).ratio())
+                if not close(plain(said.get("[[" + lexicon.spread(base) + "]]", "")), default):
+                    j["known"] = False
+                    continue
                 mn = lex.alternative(spelling, t.person, "f" if k_f else None, base=base)
                 if mn:
                     j["mn"], j["host"] = mn, host
                     j["k_done"] = k_f and lex.alternative(spelling, t.person, base=base) != mn
                     break
+
+    def _dative_li(self, groups):
+        """Units marked li_host: espeak's reading of the host + li."""
+        us = [u for g in groups for a in g for cl in a.clauses for u in cl if getattr(u, "li_host", None)]
+        if not us:
+            return
+        raws = self._raw([u.li_host for u in us])
+        for u, r in zip(us, raws):
+            h = prepare_word(r.split()[0]) if r and r.split() else ""
+            if h and re.search(r"l$", h):
+                u.ipa = [h + "li"]          # tiʔuːl + li -> tiʔulli (VːCC shortens)
 
     def _apply_jobs(self, jobs):
         from .lexicon import spread
@@ -329,6 +374,7 @@ class EgyptianG2P:
                          for w in u.ipa]
             units = [u for u in units if u.ipa]
             sandhi.numerals(units)
+            sandhi.walla(units)
             if self.construct:
                 sandhi.construct_state(units, self.lex)
             if self.elision != "off":
@@ -390,6 +436,7 @@ class EgyptianG2P:
                 full = texts[gi] if texts and texts[gi] else " ، ".join(phrases)
                 addr = gender.detect_addressee(full, self.lex) or "m"
             jobs += self._context(g, addr)
+        self._dative_li(analyses)
         self._resolve(jobs)
         self._apply_jobs(jobs)
         return [[(a.display, self._finish(a, t)) for a, t in zip(g, phrases)]

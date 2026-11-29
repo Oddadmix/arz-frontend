@@ -109,6 +109,18 @@ def _definite(w):
     return re.match(r"^(?:و|ف)?(?:ب|ك|ل)?(?:ال|لل)", w) is not None
 
 
+# adjectival construct: a feminine adjective + a definite noun of the body /
+# manners (قليلة الأدب ʔaliːlit ʔilʔadab, طويلة الإيد, خفيفة الدم)
+ADJ_HEADS = frozenset("""
+قليلة قليله طويلة طويله قصيرة قصيره خفيفة خفيفه تقيلة تقيله حلوة حلوه وحشة وحشه كتيرة كتيره
+ضعيفة ضعيفه قوية قويه عريضة واسعة واسعه ضيقة ضيقه سريعة سريعه بطيئة طيبة طيبه
+""".split())
+ADJ_PARTNERS = frozenset("""
+الأدب الادب الذوق الإيد الايد اللسان الدم الحيلة الحيله الأصل الاصل الكلام الروح العقل البال
+القلب الشخصية الشخصيه الصبر النفس الوش الشعر الملامح الضمير الفهم الحظ الكلام المخ
+""".split())
+
+
 def _is_adjective(n, lex=None):
     """A word that is an adjective / participle (the ة-noun before it is not
     in construct: عربية حمرا, كمية كبيرة, مرة واحدة)."""
@@ -141,7 +153,9 @@ def construct_state(units, lex=None):
         if u.fixed or not u.ipa or not nxt.ipa:
             continue
         w = _bare(u.text)
-        if not re.search(r"[ةه]$", w) or len(w) < 3 or _definite(w) or w in NOT_NOUN or " " in w:
+        adj_cx = w in ADJ_HEADS and i + 1 < len(units) and _bare(units[i + 1].text) in ADJ_PARTNERS
+        if not re.search(r"[ةه]$", w) or len(w) < 3 or _definite(w) or (w in NOT_NOUN and not adj_cx) \
+                or " " in w:
             continue                    # (a lexicon phrase -- كل سنة -- is not a head)
         last = u.ipa[-1]
         if not re.search(r"[aɑ]$", last) or re.search(r"[aɑ]ː$", last):
@@ -156,11 +170,17 @@ def construct_state(units, lex=None):
         w0 = w[1:] if w[:1] in "وف" and len(w) > 4 else w
         if pron_person(n) or n in FUNCTION:
             continue                    # كل سنة وانتي طيبة: a pronoun is no partner
+        nn = _bare(units[i + 2].text) if i + 2 < len(units) else ""
         if nxt.fixed:
             ok = (not nxt.numeric and (w0 in PARTNERS or nxt.prefix == "ال")) or \
                 (nxt.numeric and not nxt.prefix and w0 in NUMBER_HEADS)
+        elif n in ("الساعة", "الساعه") and (i + 2 < len(units) and units[i + 2].numeric
+                                            or nn in DEF_ADVERBS):
+            ok = False                  # حصة الساعة 3: a time adverbial, no partner
         elif n.startswith("ال") and n not in DEF_ADVERBS:
-            ok = True                   # not بال/وال/لل: a prepositional phrase is no partner
+            # an adjective head only in the fixed adjectival constructs
+            # (قليلة الأدب, طويلة الإيد)
+            ok = w0 not in NOT_NOUN or w0 in ADJ_HEADS and n in ADJ_PARTNERS
         elif n in PLACES or ((n in FEMALE_NAMES or n in MALE_NAMES) and n not in NAME_WORDS):
             ok = True
         elif n in COLLOCATIONS.get(w0, ()) or n in KIN:
@@ -225,6 +245,37 @@ def numerals(units):
             nxt.ipa = [_T_NOUNS[n]]
         elif w in ("خمس",) and len(n) >= 3 and not n.startswith("ال") and n not in FUNCTION:
             u.ipa = [CONSTRUCT[5]]
+
+
+# ولا: walla "or" (questions, alternatives: شاي ولا قهوة؟, ولا إيه) -- wala only
+# "nor / not even" after a negation in its clause (لا ده ولا ده, مش عايز ده
+# ولا ده) or before حاجة / حد / مرة ... (ولا حاجة, ولا يهمك)
+_WALA = frozenset("ولا ولّا وَلا وَلَا".split())
+_NEG = frozenset("""
+لا ما مش مفيش مافيش مافيش محدش ماحدش بلاش مبقاش مابقاش ولا لأ لاء مكانش ماكانش مكنش
+""".split())
+_WALA_NEXT = frozenset("""
+حاجة حاجه حد واحد واحدة واحده مرة مره كلمة كلمه يهمك يهمكيش يهمكوا يوم أي اي كأن كإن
+لحظة لحظه ثانية ثانيه دقيقة دقيقه نص ربع جنيه مليم قرش
+""".split())
+
+
+def walla(units):
+    """ولا on one clause, in place: walla unless it negates (the v4 voice
+    says walla by default since bd1ff110; earlier, wala)."""
+    words = [_bare(u.text) for u in units]
+    for i, u in enumerate(units):
+        if u.fixed or len(u.ipa) != 1 or words[i] not in ("ولا",) and _bare(u.text) not in _WALA:
+            continue
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        if nxt in ("لأ", "لا", "لاء", "إيه", "ايه", "أيه"):
+            u.ipa = ["walla"]           # ... ولا لأ؟ / ولا إيه: "or not", "or what"
+            continue
+        neg = nxt in _WALA_NEXT or any(
+            w in _NEG or (len(w) >= 4 and w[0] == "م" and w.endswith("ش") and not w.endswith("يش") and w != "مش")
+            or (len(w) >= 5 and w.startswith(("م", "ما")) and w.endswith("ش"))
+            for w in words[:i])
+        u.ipa = ["wala" if neg else "walla"]
 
 
 def elide_article(units, placement="host"):

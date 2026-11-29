@@ -7,7 +7,7 @@ from .pipeline import (
     text_to_phonemes,
     validate_vocab,
 )
-from .vocab import EXTRA_SYMBOLS, KNOWN_VOCAB
+from .vocab import EXTRA_SYMBOLS, KNOWN_VOCAB, TTS_TOKENS, validate_tts_tokens
 
 __all__ = [
     "EgyptianG2P",
@@ -15,6 +15,8 @@ __all__ = [
     "normalize_text",
     "clean_phonemes",
     "validate_vocab",
+    "validate_tts_tokens",
     "EXTRA_SYMBOLS",
     "KNOWN_VOCAB",
+    "TTS_TOKENS",
 ]

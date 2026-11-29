@@ -1,39 +1,86 @@
 """Tests for the Egyptian Arabic TTS front-end.
 
 Expected phoneme strings are grounded by running the pipeline against the
-fork's built ``arz`` voice (v3); they are regression pins, not guesses.
-The corpus test needs pandas+pyarrow and the dataset parquet.
+fork's built ``arz`` voice (the stable v3 build,
+``ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v3/build``) and checked
+by hand against Cairene; they are regression pins, not guesses. Every
+pipeline output is also checked against the strict TTS token set (the 25
+consonants, 12 vowels and the stress marks of tiny_voca/text.py).
+
+The corpus tests need the dataset manifest (``ARZ_MANIFEST``) or the
+translation parquet (``ARZ_CORPUS_PARQUET``); they skip without them.
 """
 
+import json
 import os
 import random
-import re
 import unittest
 
 from arz_frontend import (
     EXTRA_SYMBOLS,
+    TTS_TOKENS,
     EgyptianG2P,
     clean_phonemes,
     normalize_text,
     text_to_phonemes,
+    validate_tts_tokens,
     validate_vocab,
 )
+from arz_frontend import gender, latin, numbers as N
+from arz_frontend.normalize import analyse
+from arz_frontend.postprocess import (break_ccc, cairene_stress, finish_word, initial_glottal,
+                                      one_long_vowel, prepare_word, proclitic_glottal,
+                                      shorten_vcc)
+from arz_frontend.vocab import tts_tokens
 
-ESPEAK_ROOT = os.environ.get("ARZ_ESPEAK_ROOT", "/tmp/espeak-ng/build")
-PARQUET = os.environ.get(
-    "ARZ_CORPUS_PARQUET", "/home/hatch/workspace/data/egyptian.parquet"
-)
+ESPEAK_ROOT = os.environ.get("ARZ_ESPEAK_ROOT", "/opt/projects/math-gsk8/espeak-ng-v3/build")
+PARQUET = os.environ.get("ARZ_CORPUS_PARQUET", "/home/hatch/workspace/data/egyptian.parquet")
+MANIFEST = os.environ.get("ARZ_MANIFEST", "/opt/projects/arz-data/manifest.jsonl")
+
+_G2P = None
 
 
+def g2p():
+    global _G2P
+    if _G2P is None:
+        _G2P = EgyptianG2P(espeak_root=ESPEAK_ROOT)
+    return _G2P
+
+
+class PinCase(unittest.TestCase):
+    """``check(table)`` runs text -> phonemes pins, each a subTest, and
+    validates every output against the strict token set."""
+
+    def check(self, table, **kw):
+        g = kw.pop("g", None) or g2p()
+        for text, want in table:
+            with self.subTest(text=text):
+                got = g(text, **kw)
+                self.assertEqual(got, want)
+                validate_tts_tokens(got, text)
+
+
+# ── normalization (string view) ─────────────────────────────────────────────
 class TestNormalize(unittest.TestCase):
     def test_citation_and_source_tag_stripped(self):
         text, _ = normalize_text("النص [1] (رويترز) تمام")
         self.assertEqual(text, "النص تمام")
 
-    def test_latin_dropped_by_default(self):
+    def test_latin_transliterated_by_default(self):
+        # Changed from "dropped": Latin words are in the audio (round-trip
+        # audit: 37/37 dropped); they are now transliterated, and the display
+        # text keeps them.
         text, stats = normalize_text("I love مصر")
+        self.assertEqual(text, "I love مصر")
+        self.assertEqual(stats["latin_transliterated"], 2)
+        self.assertEqual(stats["latin_dropped"], 0)
+
+    def test_latin_dropped_on_request(self):
+        text, stats = normalize_text("I love مصر", keep_latin=False)
         self.assertEqual(text, "مصر")
         self.assertEqual(stats["latin_dropped"], 2)
+        text, _ = normalize_text("I love مصر", latin="drop")
+        self.assertEqual(text, "مصر")
 
     def test_latin_kept_on_request(self):
         text, stats = normalize_text("I love مصر", keep_latin=True)
@@ -56,11 +103,12 @@ class TestNormalize(unittest.TestCase):
         text, _ = normalize_text("أإآءؤئ")
         self.assertEqual(text, "أإآءؤئ")
 
-    def test_percent_and_dollar_kept(self):
-        # espeak verbalizes them (filmijja / dullar) — dropping loses content.
+    def test_percent_spelled_and_dollar_moved(self):
+        # Changed: % is spelled out here (في المية, the elision rule then
+        # applies to it like to any other word) and $ becomes دولار after
+        # the number, so the construct numeral rule sees it (ميت دولار).
         text, _ = normalize_text("خصم 50% وسعر 100$")
-        self.assertIn("%", text)
-        self.assertIn("$", text)
+        self.assertEqual(text, "خصم 50 في المية وسعر 100 دولار")
 
     def test_empty_and_punct_only(self):
         self.assertEqual(normalize_text("")[0], "")
@@ -77,100 +125,668 @@ class TestNormalize(unittest.TestCase):
         self.assertEqual(text, "مصر")
         self.assertGreater(stats["script_stripped"], 0)
 
-    def test_salawat_ligature_kept(self):
-        # ﷺ (U+FDFA) is an Arabic presentation form the voice handles
-        # (v3 lexicon fix) — the normalizer must not strip it.
+    def test_salawat_ligature_expanded(self):
+        # Changed: presentation forms go through NFKC, so ﷺ is its four
+        # words (was: kept for the v3 lexicon row, which fused it into one
+        # token).
         text, stats = normalize_text("قال ﷺ")
-        self.assertEqual(text, "قال ﷺ")
+        self.assertEqual(text, "قال صلى الله عليه وسلم")
         self.assertEqual(stats["script_stripped"], 0)
 
+    def test_presentation_forms_and_persian_letters(self):
+        self.assertEqual(normalize_text("ﻻ")[0], "لا")
+        self.assertEqual(normalize_text("کتاب")[0], "كتاب")
+        self.assertEqual(normalize_text("ی")[0], "ياء")      # a lone letter is its name
 
-class TestPipeline(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.g2p = EgyptianG2P(espeak_root=ESPEAK_ROOT)
+    def test_dagger_alef_and_wasla(self):
+        self.assertEqual(normalize_text("الرحمٰن")[0], "الرحمان")
+        self.assertEqual(normalize_text("عَلىٰ")[0], "عَلى")
+        self.assertEqual(normalize_text("ٱلله")[0], "الله")
 
+    def test_zero_width_and_bidi(self):
+        self.assertEqual(normalize_text("وقت‌العشا")[0], "وقت العشا")
+        self.assertEqual(normalize_text("مر‍حبا‏")[0], "مرحبا")
+
+    def test_elongation_and_laughter(self):
+        self.assertEqual(normalize_text("تمااااام")[0], "تمام")
+        self.assertEqual(normalize_text("حلوووووة")[0], "حلوة")
+        self.assertEqual(normalize_text("لاااا")[0], "لا")
+        self.assertEqual(normalize_text("هههههه حلو")[0], "حلو")
+        # a genuine double letter stays
+        self.assertEqual(normalize_text("رأيي")[0], "رأيي")
+
+    def test_emoji_and_symbols_stripped(self):
+        text, stats = normalize_text("🎉 مبروك 👍 ★ ♥ © ™")
+        self.assertEqual(text, "مبروك")
+        self.assertGreater(stats["symbols_stripped"], 0)
+
+    def test_unknown_arabic_extension_letters_stripped(self):
+        # espeak spells these as "letter" + hex (lˈetəsˈitːa...); they never
+        # reach it
+        self.assertEqual(normalize_text("ڜ ݐ ࢠ مصر")[0], "مصر")
+
+    def test_clauses_split_at_punctuation_not_in_numbers(self):
+        a = analyse("الساعة 5:05، وسعره 2.5")
+        self.assertEqual(len(a.clauses), 2)
+
+
+# ── strict TTS token set ────────────────────────────────────────────────────
+class TestTtsTokens(unittest.TestCase):
+    def test_inventory(self):
+        cons = "b t d k ɡ q ʔ f v p s z ʃ ʒ x ɣ ħ ʕ h m n l r w j".split()
+        vow = "a aː i iː u uː e eː o oː ɑ ɑː".split()
+        self.assertEqual(TTS_TOKENS, frozenset(cons + vow + ["ˈ", "ˌ"]))
+
+    def test_tokens(self):
+        self.assertEqual(tts_tokens("ʔilbˈeːt fˈi"),
+                         ["ʔ", "i", "l", "b", "ˈ", "eː", "t", "f", "ˈ", "i"])
+
+    def test_rejects_outside_inventory(self):
+        for bad in ("aɪ", "lˈʌv", "θ", "ŋ", "ə", "sˤ", "a.b", "dː", "ˈb", "a1", "x,", "g"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                validate_tts_tokens(bad)
+
+    def test_rejects_irregular_spacing(self):
+        with self.assertRaises(ValueError):
+            validate_tts_tokens("fi  lbeːt")
+
+    def test_kokoro_vocab_still_available(self):
+        validate_vocab("aɪ lˈʌv")          # Kokoro's 178 symbols: wider
+        self.assertEqual(EXTRA_SYMBOLS, {"ʕ": 7, "ħ": 8})
+        validate_vocab("ʕaħ")
+
+
+# ── word-level post-processing (no espeak) ──────────────────────────────────
+class TestPostprocess(unittest.TestCase):
+    def test_prepare(self):
+        cases = [
+            ("ʔˈilbˈeːt", "ʔilbeːt"),          # stress dropped (re-placed later)
+            ("sˤˈɑːdˤ", "sɑːd"),                # ˤ stripped, backing kept
+            ("idːˈunja", "iddunja"),            # Cː -> CC
+            ("xˈɑːsˤː", "xɑːss"),               # Cˤː -> CC
+            ("ma.ʕa", "maʕa"),                  # syllable dot
+            ("ettˈɑɑɡin", "ettɑːɡin"),          # ɑɑ -> ɑː
+            ("ʔissɑfˈaːan", "ʔissɑfaːn"),       # aːa -> aː
+            ("kiːˈiːza", "kjiːza"),             # glide
+            ("wiˈaːh", "wiʔaːh"),               # proclitic keeps the host glottal
+            ("ʕabdaːlllˈaːh", "ʕabdaːllaːh"),   # no triple consonant
+            ("lˈetə", "leta"),                  # stray symbols mapped
+            ("(en)aɪ", "aj"),
+        ]
+        for raw, want in cases:
+            with self.subTest(raw=raw):
+                self.assertEqual(prepare_word(raw), want)
+
+    def test_one_long_vowel(self):
+        self.assertEqual(one_long_vowel("maːfiːʃ"), "mafiːʃ")
+        self.assertEqual(one_long_vowel("saːʕteːn"), "saʕteːn")
+        self.assertEqual(one_long_vowel("miħtaːɡiːn"), "miħtaɡiːn")
+        self.assertEqual(one_long_vowel("ʔilbeːt"), "ʔilbeːt")
+
+    def test_shorten_vcc(self):
+        self.assertEqual(shorten_vcc("bitaːʕhum"), "bitaʕhum")
+        self.assertEqual(shorten_vcc("makaːnha"), "makanha")
+        self.assertEqual(shorten_vcc("maːdda"), "madda")
+        self.assertEqual(shorten_vcc("xɑːss"), "xɑːs")      # final geminate: degeminate
+        self.assertEqual(shorten_vcc("ʃaːjif"), "ʃaːjif")
+
+    def test_break_ccc(self):
+        self.assertEqual(break_ccc("ʔultʃ"), "ʔultiʃ")
+        self.assertEqual(break_ccc("nafskum"), "nafsukum")
+        self.assertEqual(break_ccc("ʃaklhum"), "ʃakluhum")
+        self.assertEqual(break_ccc("bintna"), "bintina")
+        self.assertEqual(break_ccc("kullna"), "kullina")
+        self.assertEqual(break_ccc("katabt"), "katabt")
+
+    def test_initial_glottal_and_proclitic(self):
+        self.assertEqual(initial_glottal("ana"), "ʔana")
+        self.assertEqual(initial_glottal("ʔana"), "ʔana")
+        self.assertEqual(initial_glottal("bint"), "bint")
+        self.assertEqual(proclitic_glottal("biʔʔamrak"), "biʔamrak")
+        self.assertEqual(proclitic_glottal("liʔʔisbanja"), "liʔisbanja")
+        self.assertEqual(proclitic_glottal("niħaʔʔaʔ"), "niħaʔʔaʔ")     # real geminate
+
+    def test_cairene_stress(self):
+        cases = {
+            "madrasa": "madrˈasa", "katabit": "kˈatabit", "katabitu": "katabˈitu",
+            "ʕaɡabitak": "ʕaɡabˈitak", "ʔilbeːt": "ʔilbˈeːt", "ʕamalt": "ʕamˈalt",
+            "ʕamalti": "ʕamˈalti", "ʃwajjit": "ʃwˈajjit", "fi": "fˈi",
+            "baħibbik": "baħˈibbik", "ʔinʃaʔallaːh": "ʔinʃaʔallˈaːh", "lbeːt": "lbˈeːt",
+        }
+        for w, want in cases.items():
+            with self.subTest(w=w):
+                self.assertEqual(cairene_stress(w), want)
+
+    def test_finish_word_loan_keeps_clusters(self):
+        self.assertEqual(finish_word("instaɡraːm", repair_clusters=False), "ʔinstaɡraːm")
+        self.assertEqual(finish_word("instaɡraːm"), "ʔinsitaɡraːm")
+
+
+# ── numbers (module, no espeak) ─────────────────────────────────────────────
+class TestNumberWords(unittest.TestCase):
+    def test_cardinals_match_espeak_style(self):
+        self.assertEqual(N.cardinal(21), ["waːħid", "wi", "ʕiʃriːn"])
+        self.assertEqual(N.cardinal(125), ["mijja", "wi", "xamsa", "wi", "ʕiʃriːn"])
+        self.assertEqual(N.cardinal(3000), ["talat", "talaːf"])
+        self.assertEqual(N.cardinal(1500000), ["maljoːn", "wi", "xumsumijja", "ʔalf"])
+        self.assertEqual(N.cardinal(2000), ["ʔalfeːn"])
+        self.assertEqual(N.cardinal(0), ["sefr"])
+
+    def test_construct(self):
+        self.assertEqual(N.construct(3), ["talat"])
+        self.assertEqual(N.construct(100), ["miːt"])
+        self.assertEqual(N.construct(300), ["tultumiːt"])
+        self.assertIsNone(N.construct(21))
+        self.assertIsNone(N.construct(2))
+
+    def test_clock(self):
+        self.assertEqual(N.clock(5, 5), ["xamsa", "wi", "xamsa"])
+        self.assertEqual(N.clock(2, 30), ["itneːn", "wi", "noss"])
+        self.assertEqual(N.clock(2, 45), ["talaːta", "ʔilla", "rubʕ"])
+        self.assertEqual(N.clock(11, 40), ["itnaːʃar", "ʔilla", "tilt"])
+        self.assertEqual(N.clock(13, 0), ["waħda"])
+        self.assertEqual(N.clock(4, 7), ["ʔarbaʕa", "wi", "sabaʕ", "daʔaːjiʔ"])
+
+    def test_decimal_and_fraction(self):
+        self.assertEqual(N.decimal("2", "5"), ["itneːn", "wi", "noss"])
+        self.assertEqual(N.decimal("0", "25"), ["rubʕ"])
+        self.assertEqual(N.decimal("3", "14"), ["talaːta", "fɑːsel", "ʔarbaʕtaːʃar"])
+        self.assertEqual(N.decimal("2", "05"), ["itneːn", "fɑːsel", "sefr", "xamsa"])
+        self.assertEqual(N.fraction(3, 4), ["talat", "tirbaːʕ"])
+        self.assertEqual(N.fraction(2, 7), ["itneːn", "ʕala", "sabʕa"])
+
+
+# ── pipeline ────────────────────────────────────────────────────────────────
+class TestPipeline(PinCase):
     def test_clean_sentence(self):
-        self.assertEqual(
-            self.g2p("أهلاً وسهلاً بيكم"), "ʔˈahlan wisˈahlan bˈiːkum"
-        )
+        self.assertEqual(g2p()("أهلاً وسهلاً بيكم"), "ʔˈahlan wisˈahlan bˈiːkum")
 
     def test_digits_expanded_no_digits_survive(self):
-        ph = self.g2p("عندي 3 تفاحات")
-        self.assertEqual(ph, "ʕˈandi talˈaːta tifaħˈaːt")
-        self.assertNotRegex(ph, r"[0-9\u0660-\u0669]")
+        # Changed: 3 before a counted noun is the construct talat (was talaːta)
+        ph = g2p()("عندي 3 تفاحات")
+        self.assertEqual(ph, "ʕˈandi tˈalat tifaħˈaːt")
+        self.assertNotRegex(ph, r"[0-9٠-٩]")
 
-    def test_latin_dropped_default(self):
-        self.assertEqual(self.g2p("I love مصر"), "mˈasr")
+    def test_latin_transliterated_default(self):
+        # Changed: transliterated into Egyptian phones (was dropped)
+        self.assertEqual(g2p()("I love مصر"), "ʔˈaj lˈaf mˈɑsr")
 
-    def test_latin_kept(self):
-        g2p = EgyptianG2P(espeak_root=ESPEAK_ROOT, keep_latin=True)
-        ph = g2p("I love مصر")
-        self.assertEqual(ph, "aɪ lˈʌv mˈasr")  # (en)/(arz) markers stripped
+    def test_latin_dropped(self):
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, keep_latin=False)
+        self.assertEqual(g("I love مصر"), "mˈɑsr")
+
+    def test_latin_kept_legacy(self):
+        # espeak's English phonemes, as before (outside the TTS set: strict off)
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, keep_latin=True)
+        self.assertFalse(g.strict)
+        self.assertEqual(g("I love مصر"), "ˈaɪ lˈʌv mˈɑsr")
 
     def test_arabic_punctuation_single_line(self):
-        ph = self.g2p("إنت فين؟")
-        self.assertEqual(ph, "ˈinta fˈeːn")
+        # Changed: a vowel-initial word now always carries its glottal onset
+        ph = g2p()("إنت فين؟")
+        self.assertEqual(ph, "ʔˈinta fˈeːn")
         self.assertNotIn("\n", ph)
 
     def test_hamza_forms(self):
-        self.assertEqual(self.g2p("أإآ"), "ʔˈaʔaʔaː")
+        self.assertEqual(g2p()("أإآ"), "ʔˈaʔaʔaː")
 
     def test_empty(self):
-        self.assertEqual(self.g2p(""), "")
-        self.assertEqual(self.g2p("؟!،"), "")
+        self.assertEqual(g2p()(""), "")
+        self.assertEqual(g2p()("؟!،"), "")
+        self.assertEqual(g2p()("😀🎉"), "")
 
     def test_citation_not_voiced(self):
-        ph = self.g2p("النص [1] (رويترز) تمام")
-        self.assertEqual(ph, "ʔinnˈuss tamˈaːm")
+        self.assertEqual(g2p()("النص [1] (رويترز) تمام"), "ʔinnˈoss tamˈaːm")
 
     def test_batch_alignment(self):
-        # Sentences with ؟ ، ؛ must stay 1:1 (normalize maps them to space).
-        texts = ["ازيك؟ عامل ايه؟", "أهلاً، وسهلاً؛ تمام.", "عندي 3 تفاحات"]
-        pairs = self.g2p.process_batch(texts)
-        self.assertEqual(len(pairs), 3)
+        texts = ["ازيك؟ عامل ايه؟", "أهلاً، وسهلاً؛ تمام.", "عندي 3 تفاحات", "", "WiFi"]
+        pairs = g2p().process_batch(texts)
+        self.assertEqual(len(pairs), 5)
         for (display, ph), raw in zip(pairs, texts):
             self.assertNotIn("\n", ph, f"newline leaked for {raw!r}")
-            self.assertNotRegex(ph, r"[0-9\u0660-\u0669]")
+            self.assertNotRegex(ph, r"[0-9٠-٩]")
+            validate_tts_tokens(ph, raw)
+        self.assertEqual([p for _, p in pairs][3:], ["", "wajfˈaːj"])
+
+    def test_batch_equals_single(self):
+        texts = ["في البيت", "يا مريم، نفسك في إيه؟", "الساعة 5:05", "هي عملت كده"]
+        batch = [p for _, p in g2p().process_batch(texts)]
+        self.assertEqual(batch, [g2p()(t) for t in texts])
 
     def test_process_returns_display_text(self):
-        display, ph = self.g2p.process("I love مصر [1]")
-        self.assertEqual(display, "مصر")
-        self.assertEqual(ph, "mˈasr")
+        display, ph = g2p().process("I love مصر [1]")
+        self.assertEqual(display, "I love مصر")
+        self.assertEqual(ph, "ʔˈaj lˈaf mˈɑsr")
 
     def test_text_to_phonemes_convenience(self):
-        self.assertEqual(text_to_phonemes("إنت فين؟"), "ˈinta fˈeːn")
+        self.assertEqual(text_to_phonemes("إنت فين؟", espeak_root=ESPEAK_ROOT), "ʔˈinta fˈeːn")
 
     def test_salawat_ligature_voiced(self):
-        # Audit anomaly: ﷺ used to be spelled aloud as its hex codepoint.
-        # v3 lexicon fix expands it to the salawat phrase.
-        self.assertEqual(
-            self.g2p("ﷺ"), "sallaʔallaːhʕaleːwisˈallam"
-        )
+        self.assertEqual(g2p()("ﷺ"), "sˈɑlla ʔallˈaːh ʕˈaleː wisˈallam")
 
     def test_urdu_dal_mapped(self):
-        # Audit anomaly: ڈ used to be spelled as "ستة تمانية تمانية".
-        # v3 FOREIGN fix maps it to د.
-        self.assertEqual(self.g2p("ڈال"), "dˈaːl")
+        self.assertEqual(g2p()("ڈال"), "dˈaːl")
 
     def test_leading_dash_via_stdin(self):
-        # Audit harness artifact: 2 rows starting with "- " produced empty
-        # output because argv parsing treated the dash as an option flag.
-        # The front-end always passes text via stdin, so these phonemize.
-        ph = self.g2p("- قال أهلا")
-        self.assertEqual(ph, "ʔˈaːl ʔˈahlan")
+        self.assertEqual(g2p()("- قال أهلا"), "ʔˈaːl ʔˈahlan")
 
     def test_mandarin_row_no_foreign_phonemes(self):
-        # Audit row 21603: CJK char caused a (cmn) voice switch leaking a
-        # tone digit into the IPA. The normalizer strips the script now.
-        ph = self.g2p("من散هم")
-        self.assertEqual(ph, "mˈin hˈumma")
-        self.assertNotRegex(ph, r"[0-9\u0660-\u0669]")
+        self.assertEqual(g2p()("من散هم"), "mˈin hˈumma")
+
+    def test_lexicon_phrases_one_unit(self):
+        self.check([
+            ("إن شاء الله", "ʔinʃaʔallˈaːh"),
+            ("الحمد لله", "ʔilħamdulillˈaːh"),
+            ("بسم الله", "bismillˈaːh"),
+        ])
+
+    def test_bad_arguments(self):
+        with self.assertRaises(ValueError):
+            EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="x")
+        with self.assertRaises(ValueError):
+            EgyptianG2P(espeak_root=ESPEAK_ROOT, elision="x")
+        with self.assertRaises(ValueError):
+            g2p().process("x", addressee="q")
+
+
+class TestWordLevel(PinCase):
+    """The ported arz_g2p.py word layer, end to end."""
+
+    def test_long_vowels(self):
+        self.check([
+            ("مافيش", "mafˈiːʃ"), ("ساعتين", "saʕtˈeːn"), ("محتاجين", "miħtaɡˈiːn"),
+            ("بتاعهم", "bitˈaʕhum"), ("مكانها", "makˈanha"),
+        ])
+
+    def test_ccc_repair(self):
+        self.check([("قلتش", "ʔˈultiʃ"), ("نفسكم", "nafsˈukum"), ("شكلهم", "ʃaklˈuhum")])
+
+    def test_initial_glottal_consistent(self):
+        self.check([("أكتر", "ʔˈaktar"), ("أكبر", "ʔˈakbar"), ("أنا", "ʔˈana"), ("اللي", "ʔˈilli"),
+                    ("الأول", "ʔilʔˈawwil"), ("للأسف", "lilʔˈasaf"), ("والأهلي", "wilʔˈahli")])
+
+    def test_no_double_glottal_after_proclitic(self):
+        for t in ("بأمرك", "لإسبانيا", "بإحساس"):
+            with self.subTest(t=t):
+                self.assertNotIn("ʔʔ", g2p()(t))
+
+    def test_geminates_spelled_cc(self):
+        for t in ("الدنيا", "خاصة", "مادة", "بحبك"):
+            with self.subTest(t=t):
+                self.assertNotRegex(g2p()(t), r"[^aeiouɑ]ː")
+
+    def test_doubled_vowels_collapsed(self):
+        for t in ("الطاجن", "الطايف", "خمس بيضات"):
+            with self.subTest(t=t):
+                self.assertNotRegex(g2p()(t), r"([aeiouɑ])ː?\1|ɑa|aɑ")
+
+    def test_final_ya_after_emphatic(self):
+        self.check([("فاضي", "fˈɑːdi"), ("راضي", "rˈɑːdi")])
+
+
+# ── numbers end to end ──────────────────────────────────────────────────────
+class TestNumbers(PinCase):
+    def test_construct_numerals(self):
+        self.check([
+            ("3 سنين", "tˈalat sinˈiːn"),
+            ("100 جنيه", "mˈiːt ɡinˈeːh"),
+            ("300 جنيه", "tultumˈiːt ɡinˈeːh"),
+            ("200 جنيه", "mitˈeːn ɡinˈeːh"),
+            ("150 جنيه", "mˈijja wi xamsˈiːn ɡinˈeːh"),
+            ("5 أيام", "xˈamas tijjˈaːm"),
+            ("10 دقايق", "ʕˈaʃar daʔˈaːjiʔ"),
+            ("3 آلاف جنيه", "tˈalat talˈaːf ɡinˈeːh"),
+            ("3 مقابل 1", "talˈaːta muʔˈaːbil wˈaːħid"),
+            ("الساعة 3 الصبح", "ʔissˈaːʕa talˈaːta ʔessˈobħ"),
+        ])
+
+    def test_times(self):
+        self.check([
+            ("5:05", "xˈamsa wi xˈamsa"),
+            ("2:30", "ʔitnˈeːn wi nˈoss"),
+            ("2:15", "ʔitnˈeːn wi rˈubʕ"),
+            ("2:45", "talˈaːta ʔˈilla rˈubʕ"),
+            ("12:00", "ʔitnˈaːʃar"),
+            ("الساعة 1", "ʔissˈaːʕa wˈaħda"),
+            ("7:30 م", "sˈabʕa wi nˈoss billˈeːl"),
+            ("7:30 ص", "sˈabʕa wi nˈoss ʔessˈobħ"),
+            ("10am", "ʕˈaʃara ʔessˈobħ"),
+            ("7:30 pm", "sˈabʕa wi nˈoss billˈeːl"),
+            ("من 9 ص لـ 5 م", "mˈin tˈisʕa ʔessˈobħ lˈi xˈamsa ʔilʕˈɑsr"),
+        ])
+
+    def test_score_is_not_a_time(self):
+        self.check([("2:1", "ʔitnˈeːn wˈaːħid")])
+
+    def test_decimals_and_separators(self):
+        self.check([
+            ("2.5", "ʔitnˈeːn wi nˈoss"),
+            ("1٫5", "wˈaːħid wi nˈoss"),
+            ("2,5", "ʔitnˈeːn wi nˈoss"),
+            ("0.5", "nˈoss"),
+            ("3.14", "talˈaːta fˈɑːsel ʔarbaʕtˈaːʃar"),
+            ("1,500,000", "maljˈoːn wi xumsumˈijja ʔˈalf"),
+            ("1.500.000", "maljˈoːn wi xumsumˈijja ʔˈalf"),
+            ("1٬500", "ʔˈalf wi xumsumˈijja"),
+        ])
+
+    def test_percent(self):
+        self.check([
+            ("50%", "xamsˈiːn fˈi lmˈijja"),
+            ("50٪", "xamsˈiːn fˈi lmˈijja"),
+            ("٪50", "xamsˈiːn fˈi lmˈijja"),
+            ("2.5%", "ʔitnˈeːn wi nˈoss fˈi lmˈijja"),
+        ])
+
+    def test_ranges_scores_dates_fractions(self):
+        self.check([
+            ("25-30", "xˈamsa wi ʕiʃrˈiːn litalatˈiːn"),
+            ("4-1", "ʔarbˈaʕa wˈaːħid"),
+            ("17/9/2024", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wi ʔarbˈaʕa wi ʕiʃrˈiːn"),
+            ("2024-09-17", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wi ʔarbˈaʕa wi ʕiʃrˈiːn"),
+            ("1/2", "nˈoss"), ("1/4", "rˈubʕ"), ("3/4", "tˈalat tirbˈaːʕ"),
+            ("1 1/2", "wˈaːħid wi nˈoss"),
+        ])
+
+    def test_digit_by_digit(self):
+        ph = "sˈefr wˈaːħid sˈefr sˈefr wˈaːħid ʔitnˈeːn talˈaːta ʔarbˈaʕa xˈamsa sˈitta sˈabʕa"
+        self.check([
+            ("01001234567", ph),
+            ("0100 123 4567", ph),
+            ("+20 100 123 4567", "zˈaːjid ʔitnˈeːn " + ph),
+            ("اتصل على 19777", "ʔittˈɑsɑl ʕˈala wˈaːħid tˈisʕa sˈabʕa sˈabʕa sˈabʕa"),
+            ("الكود 4821", "ʔilkˈoːd ʔarbˈaʕa tamˈanja ʔitnˈeːn wˈaːħid"),
+        ])
+        # a 14-digit national ID
+        self.assertEqual(len(g2p()("29801011234567").split()), 14)
+        # a round number stays a quantity
+        self.assertEqual(g2p()("1000000"), "maljˈoːn")
+
+    def test_ordinals_and_definite_numbers(self):
+        self.check([
+            ("الدور ال5", "ʔiddˈoːr ʔilxˈaːmis"),
+            ("ال3 أيام", "ʔittˈalat ʔajjˈaːm"),
+            ("ال20", "ʔilʕiʃrˈiːn"),
+            ("الـ 3", "ʔittalˈaːta"),
+            ("1st", "ʔˈawwil"),
+        ])
+
+    def test_minus_and_degrees(self):
+        self.check([
+            ("الحرارة -3", "ʔilħarˈaːra nˈaːʔes talˈaːta"),
+            ("30°", "talatˈiːn dˈaraɡa"),
+            ("5°", "xˈamas darɡˈaːt"),
+        ])
+
+    def test_clitic_numbers(self):
+        self.check([("بـ20 جنيه", "biʕiʃrˈiːn ɡinˈeːh"), ("ب5", "bixˈamsa")])
+
+    def test_no_digit_survives(self):
+        for t in ("1", "٣", "12345", "3.5.6.7", "1/0", "99:99", "5:5:5", "0", "-0", "1e5", "٫٫"):
+            with self.subTest(t=t):
+                ph = g2p()(t)
+                self.assertNotRegex(ph, r"[0-9٠-٩]")
+                validate_tts_tokens(ph)
+
+
+class TestAbbreviations(PinCase):
+    def test_currency(self):
+        self.check([
+            ("100$", "mˈiːt dulˈɑːr"), ("$100", "mˈiːt dulˈɑːr"),
+            ("50 EGP", "xamsˈiːn ɡinˈeːh"), ("70 LE", "sabʕˈiːn ɡinˈeːh"),
+            ("20 ج.م", "ʕiʃrˈiːn ɡinˈeːh"), ("15 ج", "xamastˈaːʃar ɡinˈeːh"),
+            ("10€", "ʕˈaʃar jˈuːru"),
+        ])
+
+    def test_units(self):
+        self.check([
+            ("5 كم", "xˈamsa kˈiːlo"), ("20 سم", "ʕiʃrˈiːn sˈanti"),
+            ("3 كجم", "talˈaːta kˈiːlo"), ("60 كم/س", "sittˈiːn kˈiːlo fˈi ssˈaːʕa"),
+            ("5 km", "xˈamsa kˈiːlo"),
+        ])
+
+    def test_titles(self):
+        self.check([
+            ("د. أحمد", "duktˈoːr ʔˈaħmad"),
+            ("أ. منى", "ʔustˈaːza mˈuna"),
+            ("م. محمد", "muhˈandis muħˈammad"),
+        ])
+
+    def test_tatweel_proclitics(self):
+        self.check([
+            ("الـ بيت", "ʔilbˈeːt"), ("بـ الفلوس", "bilfilˈuːs"), ("لـ محمد", "limuħˈammad"),
+            ("الـ WiFi", "ʔilwajfˈaːj"),
+        ])
+
+    def test_lone_letter_is_its_name(self):
+        self.check([("حرف ب", "ħˈarf bˈaːʔ")])
+
+
+# ── Latin script ────────────────────────────────────────────────────────────
+class TestLatin(PinCase):
+    def test_brands(self):
+        self.check([
+            ("WhatsApp", "wˈatsab"), ("WiFi", "wajfˈaːj"), ("iPhone", "ʔajfˈoːn"),
+            ("Vodafone", "fodafˈoːn"), ("Orange", "ʔorˈandʒ"), ("Etisalat", "ʔitisalˈaːt"),
+            ("e&", "ʔˈiː ʔˈand"), ("Instagram", "ʔinstaɡrˈaːm"), ("Facebook", "fˈesbuk"),
+            ("YouTube", "jutjˈuːb"), ("Google", "ɡˈuːɡil"), ("Uber", "ʔˈuːbar"),
+            ("Netflix", "netflˈiks"), ("OK", "ʔˈokeː"),
+        ])
+
+    def test_acronyms_spelled(self):
+        self.check([
+            ("VIP", "fˈiː ʔˈaj bˈiː"), ("PDF", "bˈiː dˈiː ʔˈif"),
+            ("CR7", "sˈiː ʔˈaːr sˈifin"), ("4G", "fˈoːr dʒˈiː"), ("ABC", "ʔˈeː bˈiː sˈiː"),
+        ])
+
+    def test_fallback_mapper(self):
+        self.check([("meeting", "miːtˈinɡ"), ("weekend", "wiːkˈend"), ("the best", "zˈa bˈest")])
+
+    def test_mixed_sentence(self):
+        self.check([
+            ("بعتلك على WhatsApp", "baʕattˈilak ʕˈala wˈatsab"),
+            ("iPhone 15", "ʔajfˈoːn xamastˈaːʃar"),
+            ("في الـ VIP", "fˈi lfˈiː ʔˈaj bˈiː"),
+        ])
+
+    def test_email_url(self):
+        self.check([
+            ("ahmed@gmail.com", "ʔˈaħmad ʔˈat dʒimˈeːl dˈot kˈom"),
+            ("www.google.com", "dablˈiju dablˈiju dablˈiju dˈot ɡˈuːɡil dˈot kˈom"),
+        ])
+
+    def test_arabic_script_loans(self):
+        self.check([
+            ("كود", "kˈoːd"), ("الواي فاي", "ʔilwajfˈaːj"), ("اللابتوب", "ʔillˈabtob"),
+            ("الباسورد", "ʔilbasswˈord"), ("في الميتنج", "fˈi lmiːtˈinɡ"),
+            ("واتساب", "wˈatsab"),
+        ])
+
+    def test_only_tts_tokens_for_random_latin(self):
+        rnd = random.Random(7)
+        alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'&-"
+        words = ["".join(rnd.choice(alphabet) for _ in range(rnd.randint(1, 12))) for _ in range(300)]
+        for (_, ph), w in zip(g2p().process_batch(words), words):
+            with self.subTest(w=w):
+                validate_tts_tokens(ph, w)
+
+    def test_module_outputs_in_inventory(self):
+        for key, ipa in latin.LOANS.items():
+            with self.subTest(key=key):
+                validate_tts_tokens(" ".join(cairene_stress(initial_glottal(w)) for w in ipa.split()))
+        for key, ipa in latin.ARABIC_LOANS.items():
+            with self.subTest(key=key):
+                validate_tts_tokens(" ".join(cairene_stress(initial_glottal(w)) for w in ipa.split()))
+
+
+# ── cross-word sandhi ───────────────────────────────────────────────────────
+class TestSandhi(PinCase):
+    def test_article_elision(self):
+        self.check([
+            ("في البيت", "fˈi lbˈeːt"),
+            ("على الفاضي", "ʕˈala lfˈɑːdi"),
+            ("في الشارع", "fˈi ʃʃˈaːriʕ"),
+            ("على الأرض", "ʕˈala lʔˈard"),
+            ("ده اللي", "dˈa llˈi"),
+        ])
+
+    def test_no_elision_after_consonant_or_pause(self):
+        self.check([
+            ("حال الدنيا", "ħˈaːl ʔiddˈunja"),
+            ("في، البيت", "fˈi ʔilbˈeːt"),
+            ("في إزاي", "fˈi ʔizzˈaːj"),       # not an article
+        ])
+
+    def test_elision_placement_previous(self):
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, elision="previous")
+        self.check([("في البيت", "fˈil bˈeːt"), ("في الشارع", "fˈiʃ ʃˈaːriʕ")], g=g)
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, elision="off")
+        self.check([("في البيت", "fˈi ʔilbˈeːt")], g=g)
+
+    def test_construct_state(self):
+        self.check([
+            ("شوية ملح", "ʃwˈajjit mˈalħ"),
+            ("خدمة العملاء", "xˈidmit ʔilʕamlˈaːʔ"),
+            ("جامعة القاهرة", "ɡˈamʕit ʔilqaːhˈira"),
+            ("مدينة نصر", "madˈiːnit nˈɑsr"),
+            ("كوباية الشاي", "kubbˈaːjit ʔiʃʃˈaːj"),
+        ])
+
+    def test_construct_state_negative(self):
+        self.check([
+            ("حاجة حلوة", "ħˈaːɡa ħˈilwa"),                  # adjective: no partner
+            ("حاجة جميلة جدا", "ħˈaːɡa ɡamˈiːla ɡˈiddan"),   # a name-word, not a name
+            ("الشركة الكبيرة", "ʔiʃʃˈirka lkibˈiːra"),        # definite head
+            ("شوية، ملح", "ʃwˈajja mˈalħ"),                  # pause
+            ("أهم حاجة البركة", "ʔahˈamm ħˈaːɡa lbˈaraka"),  # predicate after an elative
+            ("على فكرة الموضوع", "ʕˈala fˈikra lmawdˈoːʕ"),  # idiom
+            ("كل حاجة بالصوت", "kˈull ħˈaːɡa bessˈoːt"),     # a prepositional phrase
+            ("كده الموضوع", "kˈida lmawdˈoːʕ"),              # adverb in ه
+        ])
+
+    def test_construct_off(self):
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, construct=False)
+        self.check([("شوية ملح", "ʃwˈajja mˈalħ")], g=g)
+
+    def test_epenthesis_flag(self):
+        self.check([("كل حاجة", "kˈull ħˈaːɡa")])          # default off
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, epenthesis=True)
+        self.check([("كل حاجة", "kˈulli ħˈaːɡa"), ("بنت حلوة", "bˈinti ħˈilwa"),
+                    ("كل، حاجة", "kˈull ħˈaːɡa")], g=g)
+
+
+# ── context gender ──────────────────────────────────────────────────────────
+class TestGender(PinCase):
+    def test_default_masculine(self):
+        self.check([
+            ("عندك حق", "ʕˈandak ħˈaʔʔ"),
+            ("بحبك أوي", "baħˈibbak ʔˈawi"),
+            ("إنت عملت إيه؟", "ʔˈinta ʕamˈalt ʔˈeːh"),
+            ("يا أحمد، عندك حق", "jˈa ʔˈaħmad ʕˈandak ħˈaʔʔ"),
+            ("إزيك يا باشا", "ʔizzˈajjak jˈa bˈaːʃa"),
+        ])
+
+    def test_feminine_pronoun_cue(self):
+        self.check([
+            ("إنتي عاملة إيه؟ أنا مستنيك", "ʔˈinti ʕˈamla ʔˈeːh ʔˈana mistannˈiːki"),
+            ("إنتي روحت فين؟", "ʔˈinti rˈuħti fˈeːn"),
+            ("انتي ما قلتليش ليه؟", "ʔˈinti mˈa ʔultilˈiːʃ lˈeːh"),
+        ])
+
+    def test_vocative_cue(self):
+        self.check([
+            ("يا مدام، عندك حق", "jˈa madˈaːm ʕˈandik ħˈaʔʔ"),
+            ("يا أستاذة، ممكن أسألك؟", "jˈa ʔustˈaːza mˈumkin ʔasʔˈalik"),
+            ("يا حبيبتي، ربنا يخليك", "jˈa ħabˈibti rabbˈina jixallˈiːki"),
+            ("يا ماما، أنا بحبك", "jˈa mˈaːma ʔˈana baħˈibbik"),
+            ("إزيك يا هبة", "ʔizzˈajjik jˈa hˈiba"),
+            ("إنت عملت إيه يا منى؟", "ʔˈinti ʕamˈalti ʔˈeːh jˈa mˈuna"),
+            ("شكرا ليك يا سارة", "ʃˈukran lˈiːki jˈa sˈaːra"),
+        ])
+
+    def test_agreement_cue(self):
+        self.check([
+            ("إنت تعبانة النهارده؟", "ʔˈinti tiʕbˈaːna nnahˈarda"),
+            ("انت كويسة؟ عندك حاجة؟", "ʔˈinti kuwajjˈisa ʕˈandik ħˈaːɡa"),
+        ])
+
+    def test_explicit_form_cue(self):
+        self.check([
+            ("ربنا يخليكي ويحفظك", "rabbˈina jixallˈiːki wijiħfˈɑzik"),
+            ("خليكي معايا، عندك وقت؟", "xallˈiːki maʕˈaːja ʕˈandik wˈaʔt"),
+        ])
+
+    def test_given_kasra(self):
+        self.check([
+            ("بحبكِ", "baħˈibbik"),
+            ("عليكِ", "ʕalˈeːki"),
+            ("كتبتِ الجواب", "katˈabti lɡawˈaːb"),       # -ti is vowel-final: elision
+            ("معاكِ ومعاك", "maʕˈaːki wimaʕˈaːki"),
+            ("نفسكَ", "nˈafsak"),
+        ])
+
+    def test_negation_forms(self):
+        self.check([("يا مدام، مبحبكش", "jˈa madˈaːm mabaħbikˈiːʃ")])
+
+    def test_first_person_verb_untouched(self):
+        self.check([("أنا عملت كده عشانك يا مريم", "ʔˈana ʕamˈalt kˈida ʕaʃˈaːnik jˈa mˈarjam")])
+
+    def test_stem_k_untouched(self):
+        # ك of the stem never flips, even for a feminine addressee
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="f")
+        for t in ("شباك", "السمك", "مبروك", "يضحك", "هناك", "مايك"):
+            with self.subTest(t=t):
+                self.assertEqual(g2p()(t), g(t))
+        self.assertNotEqual(g2p()("اسمك"), g("اسمك"))      # اسمك IS the suffix: ʔismik
+
+    def test_document_setting(self):
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="f")
+        self.check([("عندك حق", "ʕˈandik ħˈaʔʔ"), ("عليك", "ʕalˈeːki"), ("إنت فين؟", "ʔˈinti fˈeːn")], g=g)
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="m")
+        self.check([("يا مريم، نفسك في إيه؟", "jˈa mˈarjam nˈafsak fˈi ʔˈeːh")], g=g)
+        # a per-call override
+        self.assertEqual(g2p()("عندك حق", addressee="f"), "ʕˈandik ħˈaʔʔ")
+
+    def test_third_feminine_perfect(self):
+        self.check([
+            ("هي عملت كده", "hˈijja ʕˈamalit kˈida"),
+            ("البنت كتبت الجواب", "ʔilbˈint kˈatabit ʔilɡawˈaːb"),
+            ("مراتي طبخت النهارده", "mirˈaːti tˈɑbaxit ʔinnahˈarda"),
+            ("هي فهمت", "hˈijja fˈihmit"),            # with syncope
+            ("أنا كتبت الجواب", "ʔˈana katˈabt ʔilɡawˈaːb"),
+            ("هي قلت", "hˈijja ʔˈult"),               # hollow: 3fs is قالت
+            ("إنك اتجوزت", "ʔˈinnak ʔitɡawwˈizt"),
+        ])
+
+    def test_detect_addressee(self):
+        self.assertEqual(gender.detect_addressee("إنتي فين"), "f")
+        self.assertEqual(gender.detect_addressee("يا مدام"), "f")
+        self.assertEqual(gender.detect_addressee("يا باشا"), "m")
+        self.assertIsNone(gender.detect_addressee("عندك حق"))
+        self.assertIsNone(gender.detect_addressee("هاحكي لكم"))          # حكي root
+        self.assertIsNone(gender.detect_addressee("زي ليفاندوفسكي"))     # a name in -سكي
+        self.assertIsNone(gender.detect_addressee("يا خسارة"))           # exclamation
+        self.assertIsNone(gender.detect_addressee("اللي انت عايزه"))     # ʕajzu, not ʕajza
+
+    def test_rewrites(self):
+        self.assertEqual(gender.fem_k("nafsak"), "nafsik")
+        self.assertEqual(gender.fem_k("ʕaleːk"), "ʕaleːki")
+        self.assertEqual(gender.fem_k("mabaħbakʃ"), "mabaħbikiːʃ")
+        self.assertEqual(gender.fem_t("ʕamalt"), "ʕamalti")
+        self.assertEqual(gender.fem_t("maʕamaltʃ"), "maʕamaltiːʃ")
+        self.assertEqual(gender.third_f("katabt"), "katabit")
+        self.assertEqual(gender.third_f("fihimt"), "fihmit")
+        self.assertEqual(gender.third_f("itʕallimt"), "itʕallimit")
+        self.assertTrue(gender.is_k_suffix("قلتلك"))
+        self.assertFalse(gender.is_k_suffix("بيضحك"))
+        self.assertFalse(gender.is_k_suffix("البنك"))
+        self.assertTrue(gender.is_k_suffix("وشك"))
 
 
 class TestCleaner(unittest.TestCase):
+    """The legacy one-shot cleaner (raw espeak line -> Kokoro tokens)."""
+
     def test_emphatic_marker_stripped_backed_vowel_kept(self):
-        # sˤ -> s, but a voice-emitted ɑ survives (contrast cue).
         self.assertEqual(clean_phonemes("sˤˈaːr"), "sˈaːr")
         self.assertEqual(clean_phonemes("sˤˈoːm"), "sˈoːm")
         self.assertEqual(clean_phonemes("sˤˈuːrɑ"), "sˈuːrɑ")
@@ -192,30 +808,47 @@ class TestCleaner(unittest.TestCase):
             validate_vocab("a😀b", source="test input")
         self.assertIn("😀", str(cm.exception))
 
-    def test_extra_symbols(self):
-        self.assertEqual(EXTRA_SYMBOLS, {"ʕ": 7, "ħ": 8})
-        # and they validate clean:
-        validate_vocab("ʕaħ")
+
+class TestRobustness(unittest.TestCase):
+    def test_random_unicode_never_leaks(self):
+        rnd = random.Random(11)
+        pool = ("مصر في البيت 3 ٣ 5:05 2.5 % ٪ $ € £ ـ ً ٌ ٍ َ ُ ِ ّ ْ ٰ ٱ ﷺ ﻻ ک ی "
+                "😀 🎉 👍 ★ ✓ • © ® ™ ° § ¶ ¤ ¢ → ← ↑ ∞ ≈ ≠ ± × ÷ ½ ¼ ⅓ ڜ ݐ ࢠ ۺ ؽ "
+                "​ ‌ ‍ ‎ ‫ ﻿ WiFi iPhone ABC x7 "
+                "- – — / \\ | @ # & * + = ^ ~ ` ' \" « » ( ) [ ] { } < > ، ؛ ؟ ? ! . … : ; ,").split(" ")
+        texts = [" ".join(rnd.choice(pool) for _ in range(rnd.randint(1, 15))) for _ in range(400)]
+        texts += ["".join(rnd.choice(pool) for _ in range(rnd.randint(1, 8))) for _ in range(200)]
+        for (_, ph), t in zip(g2p().process_batch(texts), texts):
+            with self.subTest(t=t):
+                validate_tts_tokens(ph, t)
+                self.assertNotRegex(ph, r"[0-9]")
 
 
-@unittest.skipUnless(
-    os.path.exists(PARQUET), f"corpus parquet not found at {PARQUET}"
-)
+@unittest.skipUnless(os.path.exists(MANIFEST), f"manifest not found at {MANIFEST}")
+class TestManifest(unittest.TestCase):
+    def test_sample_strict_and_no_unknown(self):
+        texts = [json.loads(line)["text"] for line in open(MANIFEST, encoding="utf-8")]
+        rows = random.Random(42).sample(texts, 400)
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT)
+        pairs = g.process_batch(rows)
+        for (_, ph), raw in zip(pairs, rows):
+            validate_tts_tokens(ph, raw)
+        self.assertEqual(g.unknown_dropped, 0)
+
+
+@unittest.skipUnless(os.path.exists(PARQUET), f"corpus parquet not found at {PARQUET}")
 class TestCorpus(unittest.TestCase):
     def test_200_rows_zero_unknown_symbols(self):
         pd = pytest_import_pandas(self)
         df = pd.read_parquet(PARQUET)
-        rows = (
-            df["Arabic"].dropna().sample(200, random_state=42).tolist()
-        )
-        g2p = EgyptianG2P(espeak_root=ESPEAK_ROOT)
-        pairs = g2p.process_batch(rows)
+        rows = df["Arabic"].dropna().sample(200, random_state=42).tolist()
+        g2p_ = EgyptianG2P(espeak_root=ESPEAK_ROOT)
+        pairs = g2p_.process_batch(rows)
         self.assertEqual(len(pairs), 200)
         for (display, ph), raw in zip(pairs, rows):
-            # validate_vocab already ran inside clean_phonemes; reaching here
-            # with no exception IS the assertion. Spot-check the invariant:
-            self.assertNotRegex(ph, r"[0-9\u0660-\u0669]")
-        print(f"\n[g2p summary] {g2p.summary()}")
+            validate_tts_tokens(ph, raw)
+            self.assertNotRegex(ph, r"[0-9٠-٩]")
+        print(f"\n[g2p summary] {g2p_.summary()}")
 
 
 def pytest_import_pandas(testcase):

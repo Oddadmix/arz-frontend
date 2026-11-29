@@ -158,3 +158,46 @@ def phonemize(
 def _phonemize_one(text: str, binary: str, env: dict) -> str:
     lines = _run_espeak(text, binary, env)
     return " ".join(" ".join(lines).split())
+
+
+def phonemize_words(
+    words: list,
+    espeak_root: str | None = None,
+    chunk_size: int = 20000,
+) -> list:
+    """Phonemize single words (or the voice's multi-word lexicon phrases),
+    one record each, so the output aligns 1:1 with the input by construction.
+
+    espeak's arz voice reads a word the same alone as in a sentence (measured
+    on 2,500 corpus sentences: identical except the 9 multi-word lexicon
+    phrases, which the caller sends as one record) -- so word-level calls lose
+    nothing and let the post-processing see word boundaries exactly.
+
+    A batch whose line count does not match (a record espeak reads as two
+    clauses, or as nothing) is bisected down to the offending record, which
+    then goes alone; nothing is ever shifted against its neighbour.
+    """
+    root, binary = resolve_espeak(espeak_root)
+    env = {**os.environ, "ESPEAK_DATA_PATH": root}
+    words = list(words)
+    out = [""] * len(words)
+
+    def run(idx):
+        if not idx:
+            return
+        lines = _run_espeak("\n\n".join(words[i] for i in idx), binary, env)
+        if len(lines) == len(idx):
+            for i, line in zip(idx, lines):
+                out[i] = " ".join(line.split())
+            return
+        if len(idx) == 1:
+            out[idx[0]] = " ".join(" ".join(lines).split())
+            return
+        mid = len(idx) // 2
+        run(idx[:mid])
+        run(idx[mid:])
+
+    todo = [i for i, w in enumerate(words) if w and w.strip()]
+    for start in range(0, len(todo), chunk_size):
+        run(todo[start:start + chunk_size])
+    return out

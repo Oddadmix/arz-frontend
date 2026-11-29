@@ -248,7 +248,13 @@ class EgyptianG2P:
                 continue
             k_f = (addressee == "f" and not raw.endswith("كَ") and not gender.k_gender_written(w, lex)
                    or raw.endswith("كِ")) and gender.is_k_suffix(w)
-            if t.form and lex is not None and not t.person:
+            if t.form in ("formI", "passive") and lex is not None and not t.person:
+                mn = lex.class_alternative(w, t.form)
+                if mn:
+                    jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": mn, "host": None,
+                                 "addr": addressee, "form": True, "k_done": False, "cls": True})
+                    continue
+            if t.form and t.form not in ("formI", "passive") and lex is not None and not t.person:
                 persons = ("fs",) if addressee == "f" else ("ms",)
                 if t.form == "perf":
                     rows = lex.form_rows(w)
@@ -302,6 +308,8 @@ class EgyptianG2P:
                 if rows:
                     j["first"] = "[[" + lexicon.spread(rows[0][0]) + "]]"
                     need += ["[[" + lexicon.spread(r) + "]]" for r, _ in rows]
+                if j.get("mn"):
+                    need.append("[[" + lexicon.spread(j["mn"]) + "]]")
         said = dict(zip(need, self._raw(need))) if need else {}
 
         def plain(x):
@@ -313,6 +321,10 @@ class EgyptianG2P:
         for j in jobs:
             # a homograph job: only when the voice's default reading is the
             # lexicon's first row (not a reading of another spelling)
+            if j.get("cls"):
+                if plain(said.get("[[" + lexicon.spread(j["mn"]) + "]]", "")) == j["u"].ipa[0]:
+                    j["mn"] = None              # espeak already says that reading
+                continue
             if j.get("form"):
                 rows = lex.rows(j["w"])
                 # (the voice's own row, "voice:default" alone, is no paradigm form)
@@ -352,6 +364,9 @@ class EgyptianG2P:
                 if not close(plain(said.get("[[" + lexicon.spread(base) + "]]", "")), default):
                     j["known"] = False
                     continue
+                if t.form1:
+                    # the intransitive Form I (الهدوم نشفت): its 1s row is the base
+                    base = lex.class_base(spelling, "#I") or base
                 mn = lex.alternative(spelling, t.person, "f" if k_f else None, base=base)
                 if mn:
                     j["mn"], j["host"] = mn, host

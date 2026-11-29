@@ -39,7 +39,7 @@ import threading
 # ambiguous.tsv (since 7e23445f) lists the voice's own reading first, as the
 # feature "voice:default" (alone when it is not a paradigm form: فكر fikr)
 _VOICE = "voice:"
-_PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)|:imp\.|:impf\.1s")
+_PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)|:imp\.|:impf\.|#I|:ap\.|:pp\.")
 _SHADDA = re.compile("[\u064B-\u0652]")
 _TOK = re.compile(r"s\[|t\[|z\[|dH|gH|a\.|i\.|u\.|.")
 _EMPH = frozenset(("s[", "t[", "z[", "dH"))
@@ -432,6 +432,33 @@ class Lexicon:
             for f in fl:
                 if f.tense == tense and f.person in persons and _same_clitics(f, d) and r != row[0]:
                     return r
+        return None
+
+    def class_alternative(self, spelling, kind):
+        """'formI': the reading of the Form I (#I) lemma with the tense and
+        person of the voice's / the Form II reading; 'passive': the passive
+        participle (a pp.* row)."""
+        rs = self.form_rows(spelling)
+        if not rs:
+            return None
+        if kind == "formI":
+            ref = next((fl[0] for r, fl in rs if fl and not fl[0].lemma.endswith("#I")), None)
+            for r, fl in rs:
+                for f in fl:
+                    if f.lemma.endswith("#I") and (ref is None or (f.tense, f.person) == (ref.tense, ref.person)
+                                                   and _same_clitics(f, ref)):
+                        return r
+            return None
+        # only an explicit pp row: of two ap rows (مسخن misaxxan | misaxxin) the
+        # voice's first is the one the passive sense needs (الأكل مسخن misaxxan)
+        pp = [r for r, fl in rs if any(f.tense == "pp" for f in fl)]
+        return pp[0] if pp else None
+
+    def class_base(self, spelling, cls):
+        """The 1s/2ms perfect row of the lemma class ``cls`` ('#I')."""
+        for r, fl in self.form_rows(spelling):
+            if any(f.lemma.endswith(cls) and f.tense == "perf" and f.person in ("1s", "2ms") for f in fl):
+                return r
         return None
 
     def bases(self, spelling):

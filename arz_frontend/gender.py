@@ -541,7 +541,10 @@ def _is_2fs_form(w, lex=None):
     # also the masculine + لي (متقوليش matʔulliːʃ)
     if re.match("^(?:م|ما)?ت[\u0621-\u064A]{2,}يش$", w):
         return 0.5 if w.endswith("ليش") else 1
-    if lex is None or w.startswith("ال") or lex.is_ambiguous(w):
+    # an ambiguous spelling counts when all its paradigm readings are 2fs
+    # (the tag is AND-ed over them) -- unless the voice's own reading is
+    # another word (روحي my soul, beside the shadow imperative ruːħi)
+    if lex is None or w.startswith("ال") or lex.is_ambiguous(w) and lex.voice_is_other(w):
         return 0
     m = lex.tag(w)
     # ـكي: only that spelling is 2fs (ملاك, شفتك are read -ak as well)
@@ -833,12 +836,13 @@ class Target:
     """What the context asks of one word: the subject person of a ت-perfect
     ('3fs' / '2fs' / None), ʔinti for إنت, and another lexeme of a homograph
     (``form``: 'imp' the imperative, '1s' the 1s imperfect)."""
-    __slots__ = ("person", "inti", "form")
+    __slots__ = ("person", "inti", "form", "form1")
 
     def __init__(self):
         self.person = None
         self.inti = False
         self.form = None
+        self.form1 = False          # the intransitive Form I lemma (الأكل خلص)
 
 
 def is_t_target(w, ipa, lex=None):
@@ -972,8 +976,11 @@ def plan(seq, addressee, lex=None):
             return w[:-1] if w.endswith("ت") else None
         for c in (w, w[1:] if w[:1] in "وف" and len(w) > 3 else None):
             rows = lex.rows(c) if c else []
-            if rows:
-                return rows[0][1].split(":", 1)[0]
+            for _, feats in rows:
+                for x in feats.split(","):
+                    x = x.strip()
+                    if ":" in x and not x.startswith("voice:"):
+                        return x.split(":", 1)[0].split("#", 1)[0]     # نشف#I -> نشف
         return w[:-1] if w.endswith("ت") else None
 
     def subject_after(i):
@@ -1124,6 +1131,7 @@ def plan(seq, addressee, lex=None):
                 out[i].inti = True
     if lex is not None:
         _homographs(seq, words, clause_of, out, lex, second_ctx or voc_ctx)
+        _form_cues(seq, words, clause_of, out, lex)
     return out
 
 
@@ -1147,6 +1155,51 @@ _ONE_S_BEFORE = frozenset("""
 أنا انا لازم عايز عايزة عاوز عاوزة ممكن نفسي محتاج محتاجة عشان علشان لما حاول حاولت قادر
 قادرة مضطر مضطرة خليني سيبني اقدر أقدر مقدرش هقدر بحب بحاول أحب احب كنت بقيت ورحت
 """.split())
+
+
+_NO_OBJECT_AFTER = frozenset("""
+في فى من على علي عن مع ب خلاص خالص تماما تماماً بسرعة بسرعه أوي اوي كمان برضه لسه بقى بقا خلاص
+امبارح النهارده النهاردة دلوقتي بدري متأخر بالليل الصبح عشان علشان لما لو و ف ومش ومن وفي
+""".split())
+
+
+def _subject_like(w, lex):
+    """A definite noun or a 3rd-person pronoun that can be the subject before
+    an intransitive verb or a passive participle (الأكل خلص, الفيلم مترجم);
+    not a person (البنت, الولد) for the passive."""
+    if pron_person(w) in ("3ms", "3fs", "pl"):
+        return "pron"
+    if w.startswith("ال") and len(w) > 3 and w not in _DEF_TIME and w not in _HUMAN_PL:
+        return "human" if (_is_fem_subject(w, lex, strict=True) or _is_masc_subject(w)) else "thing"
+    return None
+
+
+def _form_cues(seq, words, clause_of, out, lex):
+    """Form I vs II and agent vs passive participle, from the class-labelled
+    rows: an intransitive Form I when a subject stands before and no object
+    follows (الأكل خلص xilis, الهدوم نشفت nišfit, خلي الفوطة تنشف tinʃaf); the
+    passive participle after a non-human subject (الأكل مسخن misaxxan, الفيلم
+    مترجم mitargam)."""
+    n = len(words)
+    for i in range(n):
+        w = words[i]
+        if seq[i][2] is None or not lex.is_ambiguous(w):
+            continue
+        prev = words[i - 1] if i and clause_of[i - 1] == clause_of[i] else ""
+        nxt = words[i + 1] if i + 1 < n and clause_of[i + 1] == clause_of[i] else ""
+        rows = lex.form_rows(w)
+        feats = [f for _, fl in rows for f in fl]
+        has1 = any(f.lemma.endswith("#I") for f in feats)
+        has2 = any(f.lemma.endswith("#II") for f in feats)
+        subj = _subject_like(prev, lex)
+        if has1 and has2 and subj and (not nxt or nxt in _NO_OBJECT_AFTER):
+            out[i].form1 = True
+            if not out[i].person and not out[i].form:
+                out[i].form = "formI"
+            continue
+        part = [f for f in feats if f.tense in ("ap", "pp")]
+        if len(part) >= 2 and subj == "thing" and not w.startswith("ال") and not out[i].form:
+            out[i].form = "passive"
 
 
 def _homographs(seq, words, clause_of, out, lex, addressed):

@@ -440,7 +440,8 @@ class EgyptianG2P:
         out = []
         for units in clauses:
             for u in units:
-                u.ipa = [w if w.startswith(_VERBATIM) else finish_word(w, repair_clusters=not u.hand)
+                u.ipa = [w if w.startswith(_VERBATIM) else
+                         finish_word(w, repair_clusters=not u.hand, keep_vcc=getattr(u, "loan", False))
                          for w in u.ipa]
             units = [u for u in units if u.ipa]
             sandhi.numerals(units)

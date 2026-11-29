@@ -188,11 +188,13 @@ def proclitic_glottal(w: str) -> str:
     return _PROCLITIC_GLOTTAL.sub(r"\1", w)
 
 
-def finish_word(w: str, repair_clusters: bool = True) -> str:
+def finish_word(w: str, repair_clusters: bool = True, keep_vcc: bool = False) -> str:
     """Steps 7-11. ``repair_clusters=False`` for hand-written IPA (loanwords),
-    whose clusters are intended (ʔinstaɡraːm)."""
+    whose clusters are intended (ʔinstaɡraːm); ``keep_vcc`` for a loan whose
+    long vowel before a cluster is its own (بيتزا biːtza, جينز ʒiːnz)."""
     w = one_long_vowel(w)
-    w = shorten_vcc(w)
+    if not keep_vcc:
+        w = shorten_vcc(w)
     if repair_clusters:
         w = break_ccc(w)
     w = initial_glottal(w)

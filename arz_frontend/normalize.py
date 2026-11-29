@@ -97,6 +97,7 @@ class Unit:
     future: bool = False                   # the MSA future سـ: espeak reads the host
     li_host: str = ""                      # verb + لي read as host + -li (تقولي tiʔulli)
     noun_of: str = ""                      # read as the noun: espeak of ال + word, less ال
+    loan: bool = False                     # an Arabic-script loan: its long vowels are lexical
     unstressed: set = field(default_factory=set)   # word indices left unstressed
 
 
@@ -706,7 +707,7 @@ def _units(clause, slots):
             n, prefix, ipa = loan
             txt = " ".join(words[i:i + n])
             units.append(Unit(prefix + JOINER, fixed=True, ipa=ipa, prefix=prefix, hand=True,
-                              display=txt))
+                              display=txt, loan=True))
             i += n
             continue
         for ph in _PHRASE_FIRST.get(b, ()):

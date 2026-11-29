@@ -725,6 +725,23 @@ NEWS_VERBS = frozenset("""
 قدم أطلق اطلق استضاف نظم واصل أعربت أعرب اعرب أفاد افاد ذكر قال أضاف اضاف دعا حذر هدد
 استقبل افتتح ناقش بحث تابع تلقى أجرى اجرى اتخذ أقر اقر صرح أبدى ابدى نجح فاز خسر
 """.split())
+_BROKEN_PL = re.compile(r"^(?:[أا][\u0621-\u064A]{2}ا[\u0621-\u064A]"     # أفعال: أسعار أخبار
+                        r"|[\u0621-\u064A]{2}و[\u0621-\u064A]"            # فعول: هدوم فلوس دروس
+                        r"|[\u0621-\u064A]وا[\u0621-\u064A]ي?[\u0621-\u064A]"  # فواعل: شوارع
+                        r"|م[\u0621-\u064A]ا[\u0621-\u064A]ي?[\u0621-\u064A])$")  # مفاعل(يل): مشاكل مصاريف
+
+
+def _fem_capable(w):
+    """A noun (with or without ال) that can be the subject of a 3fs verb: a
+    ة / -ات noun, a feminine noun, or a broken plural (non-human plurals take
+    the 3fs: الأسعار زادت, الهدوم نشفت). A bare masculine singular (الشغل,
+    الأكل) cannot: خلصت الشغل is "I finished the work"."""
+    st = w[2:] if w.startswith("ال") else w
+    if w in FEM_NOUNS or re.search("(?:[ةه]|ات)$", st):
+        return True
+    return bool(_BROKEN_PL.match(st)) and w not in _HUMAN_PL
+
+
 _HUMAN_PL = frozenset("الناس الولاد العيال الرجالة الشباب الستات البنات الطلبة الأهالي الاهالي الجماعة".split())
 # time / measure nouns: an adverbial after an intransitive verb (فضلت ساعة)
 _TIME_NOUNS = frozenset("""
@@ -811,7 +828,7 @@ def verb_person(w, lex=None):
     """The person of a verb form that shows it unambiguously (paradigm tags,
     then the imperfect prefixes بيـ / بتـ / بنـ): '3fs' '2fs' '1s' '3ms'
     '23' (بتـ: 2ms or 3fs) 'pl' or None."""
-    from .lexicon import P3FS, P2FS, P1S, P3MS, P23, PPL
+    from .lexicon import P3FS, P2FS, P1S, P3MS, P23, PPL, NOUN, NPOSS, ADJF, ADJM, ADJP
     if w in _NOT_IMPF or w.startswith("ال") or len(w) < 3:
         return None
     if lex is not None and lex.is_ambiguous(w):
@@ -823,8 +840,8 @@ def verb_person(w, lex=None):
             return p
     if m & persons:
         return None
-    if len(w) < 4:
-        return None
+    if len(w) < 4 or m & (NOUN | NPOSS | ADJF | ADJM | ADJP):
+        return None                 # بتاعتنا, بتاعتهم: the voice's noun, not a بتـ imperfect
     if _IMPF_3MS.match(w):
         return "pl" if w.endswith(("و", "وا")) else "3ms"
     if _IMPF_T.match(w) and not w.endswith("ة"):
@@ -938,6 +955,9 @@ def plan(seq, addressee, lex=None):
                 return "3fs"
             if _is_fem_subject(w, lex, strict=not opens, opening=opens):
                 return "3fs"
+            if opens and j == i - 1 and w in FEMALE_NAMES and not w.startswith("ال") \
+                    and w not in _CLAUSE_OPEN and w not in _NAME_FUNCTION:
+                return "3fs"
             if _is_masc_subject(w):
                 return "3ms"
             # الأسعار زادت, الأخبار انتشرت: a definite noun opening the clause
@@ -975,6 +995,8 @@ def plan(seq, addressee, lex=None):
                     return None
                 if _is_fem_subject(words[k], lex) or same_clause(k - 1, i) and words[k - 1] in _FEM_HEADS:
                     return "3fs"
+                if words[k].startswith("ال") and _fem_capable(words[k]) and not _is_masc_subject(words[k]):
+                    return "3fs"            # الفلوس اللي معايا خلصت (a non-human plural)
                 if _is_masc_subject(words[k]):
                     return "3ms"
                 return None
@@ -1010,15 +1032,21 @@ def plan(seq, addressee, lex=None):
                     or w.startswith("ال") and w.endswith("ات")
                     # زادت الأسعار: a non-human plural after a verb of change
                     or lemma(words[i]) in CHANGE_VERBS and w.startswith("ال") and len(w) > 4
-                    and not _is_masc_subject(w) and w not in _HUMAN_PL):
+                    and not _is_masc_subject(w) and w not in _HUMAN_PL and _fem_capable(w)):
                 return "3fs"              # حصلت مشكلة, وصلت الرسالة, خلصت الامتحانات
             if steps == 0 and lemma(words[i]) in NEWS_VERBS and w.startswith("ال") and len(w) > 4 and (
                     re.search("[ةه]$", w) or w.endswith("ات")) and not _is_fem_adj(w[2:], lex):
                 return "3fs"              # أصدرت النقابة بيان, أعلنت الشركة
             # a construct subject: أطلقت إدارة الموقع, تراجعت مبيعات الشركة
             nx = words[j + 1] if same_clause(j + 1, i) else ""
+            lm = lemma(words[i]) or ""
+            if steps == 0 and lm in CHANGE_VERBS and lm[:1] in "اتإ" and not w.startswith("ال") \
+                    and len(w) >= 3 and nx.startswith("ال") and w not in _TIME_NOUNS and w not in _ADVERBS \
+                    and not _is_masc_subject(w) and not _is_fem_adj(w, lex) and not pron_person(w):
+                return "3fs"
             if steps == 0 and (lemma(words[i]) in NEWS_VERBS or lemma(words[i]) in CHANGE_VERBS) \
-                    and not w.startswith("ال") and re.search("(?:[ةه]|ات)$", w) and len(w) > 3 \
+                    and not w.startswith("ال") and (re.search("(?:[ةه]|ات)$", w) or _BROKEN_PL.match(w)) \
+                    and len(w) > 3 \
                     and nx.startswith("ال") and not _is_fem_adj(w, lex) and w not in _TIME_NOUNS:
                 return "3fs"
             if _is_masc_subject(w):
@@ -1145,6 +1173,10 @@ def plan(seq, addressee, lex=None):
     return out
 
 
+# names that are also function words or common words of a clause opening
+# (لما when, هنا here, مني from me, ست lady, سما sky ...): never a subject cue
+_NAME_FUNCTION = frozenset("لما هنا على علي علا مني منى هدي هدى لين ست سما حياة عهد فجر صباح ضحى جنة جنه".split())
+
 _POLITE = frozenset("سمحت سمحتي سمحتوا فضلك فضلكم فضلكو".split())
 # intransitive lemmas: before a definite noun they are a perfect with
 # its subject (مر الوقت), not an order
@@ -1170,7 +1202,8 @@ _ONE_S_BEFORE = frozenset("""
 _NO_OBJECT_AFTER = frozenset("""
 في فى من على علي عن مع ب خلاص خالص تماما تماماً بسرعة بسرعه أوي اوي كمان برضه لسه بقى بقا خلاص
 امبارح النهارده النهاردة دلوقتي بدري متأخر بالليل الصبح عشان علشان لما لو و ف ومش ومن وفي
-""".split())
+الحمد خلاص أخيرا اخيرا
+""".split()) | {"الحمد لله"}
 
 
 def _subject_like(w, lex):
@@ -1202,7 +1235,19 @@ def _form_cues(seq, words, clause_of, out, lex):
         has1 = any(f.lemma.endswith("#I") for f in feats)
         has2 = any(f.lemma.endswith("#II") for f in feats)
         subj = _subject_like(prev, lex)
-        if has1 and has2 and subj and (not nxt or nxt in _NO_OBJECT_AFTER):
+        if not subj and out[i].person == "3fs":
+            j = i - 1
+            while j >= 0 and j >= i - 6 and clause_of[j] == clause_of[i]:
+                wj = words[j]
+                if wj in _CLAUSE_OPEN or verb_person(wj, lex):
+                    break
+                subj = _subject_like(wj, lex)
+                if subj:
+                    break
+                j -= 1
+        if has1 and has2 and subj and subj != "human" and (not nxt or nxt in _NO_OBJECT_AFTER) \
+                or has1 and has2 and subj and subj == "human" and subj == _subject_like(prev, lex) \
+                and (not nxt or nxt in _NO_OBJECT_AFTER):
             out[i].form1 = True
             if not out[i].person and not out[i].form:
                 out[i].form = "formI"

@@ -214,6 +214,10 @@ normalization, the voice, or the cleaner silently breaks compatibility with
 already-trained weights. Tag the release used for a training run
 (`git tag`), record the tag with the model card, and treat any later change
 as requiring retraining or a compatibility audit.
+Since round 2 the context pass also reads the espeak tree's paradigm lexicon
+(`tools-arz/lexicon`, the generator's candidates): pin the espeak commit with
+the model as well, and train from the phrase cache (`TINY_VOCA_ARZ_CACHE`),
+whose sentence-keyed entries hold the context readings exactly.
 
 ## Tests
 

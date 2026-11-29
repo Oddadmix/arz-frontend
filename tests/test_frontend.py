@@ -596,6 +596,11 @@ class TestLatin(PinCase):
             ("www.google.com", "dablˈiju dablˈiju dablˈiju dˈot ɡˈuːɡil dˈot kˈom"),
         ])
 
+    def test_decimal_before_scale_word(self):
+        self.check([("1.5 مليون", "maljˈoːn wu xumsumˈijja ʔˈalf"),
+                    ("2.5 مليار", "maljarˈeːn wu xumsumˈijja maljˈoːn"),
+                    ("1.5 ألف", "ʔˈalf wu xumsumˈijja")])
+
     def test_arabic_script_loans(self):
         self.check([
             ("كود", "kˈoːd"), ("الواي فاي", "ʔilwajfˈaːj"), ("اللابتوب", "ʔillˈabtob"),
@@ -961,6 +966,11 @@ class TestRound2Words(PinCase):
     def test_written_numerals(self):
         self.check([("تلاتة أيام", "tˈalat tijjˈaːm"), ("خمس شهور", "xˈamas tˈuʃhur"),
                     ("خمسمية جنيه", "xumsumˈijja ɡinˈeːh"), ("عشرة آلاف", "ʕˈaʃar talˈaːf")])
+
+    def test_decimal_before_scale_word(self):
+        self.check([("1.5 مليون", "maljˈoːn wu xumsumˈijja ʔˈalf"),
+                    ("2.5 مليار", "maljarˈeːn wu xumsumˈijja maljˈoːn"),
+                    ("1.5 ألف", "ʔˈalf wu xumsumˈijja")])
 
     def test_arabic_script_loans(self):
         self.check([("الكافيه", "ʔilkafˈeːh"), ("الفايل", "ʔilfˈajl"), ("كابتشينو", "kabutʃˈiːno")])

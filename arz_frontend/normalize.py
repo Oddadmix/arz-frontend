@@ -237,6 +237,7 @@ _FRACTION = re.compile(r"(?<![\d/.,])(\d{1,4})\s?/\s?(\d{1,4})(?![\d/])")
 _THOUSANDS_COMMA = re.compile(r"(?<![\d.,\uE0F0])(\d{1,3})((?:,\d{3})+)(?![\d]|[.,\uE0F0]\d)")
 _THOUSANDS_DOT = re.compile(r"(?<![\d.,\uE0F0])(\d{1,3})((?:\.\d{3})+)(?![\d]|[.,\uE0F0]\d)")
 _DECIMAL = re.compile(r"(?<![\d.,\uE0F0])(\d+)[.,\uE0F0](\d+)(?![\d]|[.,\uE0F0]\d)")
+_SCALED_DECIMAL = re.compile(r"(?<![\d.,\uE0F0])(\d+)[.,\uE0F0](\d+)\s*(مليون|مليار|ألف|الف)(?![\u0621-\u064A])")
 _RANGE = re.compile(r"(?<![\d.,:/\-–\uE0F0])(\d+)\s*[-–]\s*(\d+)(?![\d.,:/\-–\uE0F0])")
 _NEGATIVE = re.compile(rf"(?<![\w\d{SLOT}])[-−]\s*(?=\d)")
 _DEGREE = re.compile(rf"(\d+)\s*°\s*(?:[CcFf](?![A-Za-z])|[سم](?![{AR}]))?")
@@ -373,6 +374,19 @@ def _numbers(text, slots):
         lambda m: num(N.cardinal(int(m.group(1) + m.group(2).replace(",", ""))), m.group()), text)
     text = _THOUSANDS_DOT.sub(
         lambda m: num(N.cardinal(int(m.group(1) + m.group(2).replace(".", ""))), m.group()), text)
+    # a decimal before مليون / مليار / ألف is a whole number of the next scale
+    # down, read as one (1.5 مليون maljoːn wu noss -> 1,500,000 maljoːn wu
+    # xumsumijja ʔalf; 2.25 مليار)
+    def scaled(m):
+        whole, frac, word = m.group(1), m.group(2), m.group(3)
+        scale = 1_000_000 if word.startswith("مليون") or word.startswith("ملايين") else \
+            1_000_000_000 if word.startswith("مليار") else 1000
+        x = float(whole + "." + frac) * scale
+        n = round(x)
+        if len(frac) > 3 or abs(x - n) > 1e-6 or scale > 1000 and n % 1000:
+            return m.group()
+        return num(N.cardinal(n), m.group())
+    text = _SCALED_DECIMAL.sub(scaled, text)
     text = _DECIMAL.sub(lambda m: num(N.decimal(m.group(1), m.group(2)), m.group()), text)
 
     # percent (written after or before the number), degrees

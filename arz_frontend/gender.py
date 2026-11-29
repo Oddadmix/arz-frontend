@@ -196,6 +196,7 @@ _CLAUSE_OPEN = frozenset("""
 يعني حتى حتي كأن كإن ولكن أما اما بينما لحد لغاية لغايه ده دي
 """.split())
 _REL = frozenset("اللي اللى الي إللي".split())
+_ME = frozenset("بيا ليا عليا معايا فيا مني عندي وراي".split())
 _GOD = frozenset("الله ربنا والله وربنا".split())
 _DEMONSTRATIVE = frozenset("ده دي دا دول دى ديه دة".split())
 # feminine heads of a construct whose partner may be masculine (مرات خالي)
@@ -896,6 +897,13 @@ def plan(seq, addressee, lex=None):
             j += 1
         return None
 
+    def _obj_1s(i):
+        w = words[i]
+        if re.search("تني(?:ش)?$", w) or re.search("تلي(?:ش)?$", w):
+            return True
+        j = i + 1
+        return same_clause(j, i) and words[j] in _ME
+
     for i in range(n):
         w, raw, ipa, _ = seq[i]
         p = pron_person(w)
@@ -948,6 +956,13 @@ def plan(seq, addressee, lex=None):
                     person = "2fs" if addressee == "f" else "2ms"
                 elif topic != "1s" and not first_ctx:
                     person = "3fs"
+        if person is None and _obj_1s(i):
+            # كلمتني / اتصلت بيا: a 1s object, so the subject is not 1s --
+            # the addressee when the sentence speaks to someone, else she
+            if second_ctx or voc_ctx or any(words[k] in _QUESTION for k in range(n) if same_clause(k, i)):
+                person = "2fs" if addressee == "f" else "2ms"
+            else:
+                person = "3fs"
         if person is None and topic in ("3fs", "2fs", "1s", "2ms"):
             person = topic
         if person is None and addressee == "f" and (second_ctx or voc_ctx) and not first_ctx:

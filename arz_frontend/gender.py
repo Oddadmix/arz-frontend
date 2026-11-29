@@ -296,8 +296,10 @@ def t_perfect(word: str, ipa: str, third: bool = False) -> bool:
 _SYNCOPE = re.compile(r"([" + V + r"]ː?)([^" + V + r"ː])[iue]([^" + V + r"ː])it")
 
 
-def fem_k(ipa: str) -> str:
-    """-ak -> -ik, -Vːk -> -Vːki, -akʃ -> -ikiːʃ (2fs object / possessive)."""
+def fem_k(ipa: str, lowered: bool = False) -> str:
+    """-ak -> -ik, -Vːk -> -Vːki, -akʃ -> -ikiːʃ (2fs object / possessive).
+    After ħ / ʕ (and an emphatic: ``lowered``) the short i is e, as the
+    voice writes it (روحكي ruːħek, وجعكي wiɡʕek)."""
     if re.search(r"[aɑ]kʃ$", ipa):
         return ipa[:-3] + "ikiːʃ"
     if re.search(r"[" + V + r"]ːkʃ$", ipa):
@@ -305,7 +307,8 @@ def fem_k(ipa: str) -> str:
     if re.search(r"[" + V + r"]ːk$", ipa):
         return ipa + "i"
     if re.search(r"[aɑe]k$", ipa):
-        return ipa[:-2] + "ik"
+        low = lowered or re.search(r"[ħʕ][aɑe]k$", ipa)
+        return ipa[:-2] + ("ek" if low else "ik")
     if re.search(r"[^" + V + r"ː]k$", ipa):
         return ipa + "i"              # a vowel-less -k (espeak elided it)
     return ipa
@@ -338,7 +341,8 @@ def third_f(ipa: str) -> str:
     a clitic, katabtu -> katabitu, ʔaʕadtilha -> ʔaʕaditlaha."""
     if ipa.endswith("t"):
         w = ipa[:-1] + "it"
-        return _SYNCOPE.sub(r"\1\2\3it", w)
+        w = _SYNCOPE.sub(r"\1\2\3it", w)
+        return re.sub(r"([ħʕ])it$", r"\1et", w)
     m = _CLITIC_IPA.match(ipa)
     if m and len(re.findall("[" + V + "]", m.group(1))) >= 2:
         w = m.group(1) + "it" + _CLITIC_3FS[m.group(2)]

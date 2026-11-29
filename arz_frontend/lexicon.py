@@ -27,6 +27,7 @@ same IPA as espeak reading the word itself (99.4% on 1,500 sampled spellings;
 the rest are words the voice reads off its own rules, not the first row).
 """
 
+import collections
 import gzip
 import hashlib
 import os
@@ -35,6 +36,7 @@ import subprocess
 import sys
 import threading
 
+_PERF_ROW = re.compile(r":perf\.(?:1s|3fs|2fs|2ms)")
 _TOK = re.compile(r"s\[|t\[|z\[|dH|gH|a\.|i\.|u\.|.")
 _EMPH = frozenset(("s[", "t[", "z[", "dH"))
 _SKIP = frozenset((":", "'", "|", ","))
@@ -115,14 +117,27 @@ def _cache_dir():
 
 
 # bump when _tags changes: the cached dump is keyed on it too
-_TAGS_VERSION = "tags-4"
+_TAGS_VERSION = "tags-6"
+# run in the tree's tools-arz: every candidate of every generated spelling
+_ALL_CANDIDATES = """
+import sys
+sys.path.insert(0, sys.argv[1])
+import paradigms
+_, info, _ = paradigms.generate()
+with open(sys.argv[2], "w", encoding="utf-8") as f:
+    for s, cs in info.items():
+        feats = [c[2] + ":" + c[1] for c in cs if not c[1].startswith("wa+")]
+        if feats:
+            f.write(s + "\\t" + "|".join(feats) + "\\n")
+"""
 # person / agreement tags of a spelling (a bitmask, true in EVERY reading)
 P3FS, P2FS, P1S, P3MS, ADJF, ADJM, ADJP, K2FS, P23, PPL, NPOSS, NOUN, IMPMS = 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096
 
 
 def _tags(feat):
     """Feature string -> tag bitmask. 3ms and 2ms/3fs are kept for the bare
-    forms only (the topic cues)."""
+    forms only (the topic cues), 1s imperfects bare or with a 2nd-person
+    clitic; plurals are left to the shape rules (-u)."""
     f = Feature(feat)
     m = 0
     bare = not f.clitics
@@ -132,14 +147,13 @@ def _tags(feat):
             m |= P3MS
     elif f.tense in ("impf", "imp"):
         m |= {"2fs": P2FS, "fs": P2FS}.get(f.person, 0)
-        if f.person == "1s":
-            m |= P1S
+        if f.person == "1s" and (bare or any(c.endswith((".2ms", ".2fs")) for c in f.clitics)):
+            m |= P1S            # أكتب, أقولك (the speaker before a participle: مش عارفة أقولك)
         if f.tense == "imp" and f.person == "ms":
             m |= IMPMS
         if bare:
             m |= {"3ms": P3MS, "2ms/3fs": P23}.get(f.person, 0)
-            if f.person in ("1p", "2p", "3p") and f.tense == "impf":
-                m |= PPL
+
     elif f.tense in ("adj", "ap", "pp"):
         m |= {"f": ADJF, "m": ADJM, "p": ADJP}.get(f.person, 0)
     elif f.tense == "noun":
@@ -155,6 +169,7 @@ class Lexicon:
     def __init__(self, tools_dir=None):
         self.tools = tools_dir
         self.readings = {}          # spelling -> "mnemonic\tfeat,feat\n..." (see rows())
+        self.ambiguous = frozenset()
         self.tags = {}              # spelling -> bitmask true in all its readings
         self.adjectives = frozenset()   # masculine adjective / participle lemmas
         self.source = "none"
@@ -177,6 +192,11 @@ class Lexicon:
                     self.readings[parts[0]] = old + "\n" + row if old else row
         except OSError:
             self.readings = {}
+        # keep the rows only where a perfect has another person (the readings
+        # the context pass asks for); the rest is only "ambiguous"
+        self.ambiguous = frozenset(self.readings)
+        self._all_rows = None
+        self.readings = {k: v for k, v in self.readings.items() if _PERF_ROW.search(v)}
 
     # ── paradigms.py --dump, cached ─────────────────────────────────────────
     def _dump_key(self):
@@ -232,32 +252,45 @@ class Lexicon:
         tmp = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
         raw = tmp + ".raw"
         try:
-            subprocess.run([sys.executable, os.path.join(self.tools, "paradigms.py"), "--dump", raw],
-                           cwd=os.path.dirname(self.tools), capture_output=True, timeout=300, check=True)
             tags, adjs = {}, set()
-            with open(raw, encoding="utf-8") as fin:
-                for line in fin:
-                    parts = line.rstrip("\n").split("\t")
-                    if len(parts) < 3 or ":" not in parts[2] or ":wa+" in parts[2]:
-                        continue
-                    m = _tags(parts[2])
-                    if m:
-                        tags[parts[0]] = m
+            try:
+                # every candidate of every spelling (generate()'s info), so that
+                # a spelling the generator makes for two genders (خليني: imp.ms
+                # and imp.fs + ni) is a cue for neither
+                subprocess.run([sys.executable, "-c", _ALL_CANDIDATES, self.tools, raw],
+                               cwd=os.path.dirname(self.tools), capture_output=True, timeout=300, check=True)
+                with open(raw, encoding="utf-8") as fin:
+                    for line in fin:
+                        sp, _, feats = line.rstrip("\n").partition("\t")
+                        m = -1
+                        for x in feats.split("|"):
+                            m &= _tags(x)
+                        if m > 0:
+                            tags[sp] = m
+            except (OSError, subprocess.SubprocessError):
+                # an older generator: its --dump (the first candidate only)
+                subprocess.run([sys.executable, os.path.join(self.tools, "paradigms.py"), "--dump", raw],
+                               cwd=os.path.dirname(self.tools), capture_output=True, timeout=300, check=True)
+                with open(raw, encoding="utf-8") as fin:
+                    for line in fin:
+                        parts = line.rstrip("\n").split("\t")
+                        if len(parts) < 3 or ":" not in parts[2] or ":wa+" in parts[2]:
+                            continue
+                        m = _tags(parts[2])
+                        if m:
+                            tags[parts[0]] = m
             # the masculine of every adjective / participle row (the lemma itself)
             with open(os.path.join(self.tools, "lexicon", "adjectives.tsv"), encoding="utf-8") as fa:
                 for line in fa:
                     if line.startswith("#") or "\t" not in line:
                         continue
                     adjs.add(line.split("\t", 1)[0].strip())
-            for s in self.readings:
-                rs = self.rows(s)
+            for s, rows in self._ambiguous_rows():
                 m = -1
-                for _, feats in rs:
-                    mr = 0
+                for _, feats in rows:
                     for x in feats.split(","):
                         if ":" in x:
-                            mr |= _tags(x.strip())
-                    m &= mr
+                            m &= _tags(x.strip())
                 if m > 0:
                     tags[s] = m
                 else:
@@ -298,7 +331,19 @@ class Lexicon:
         return [tuple(x.split("\t", 1)) for x in r.split("\n")] if r else []
 
     def is_ambiguous(self, spelling):
-        return spelling in self.readings
+        return spelling in self.ambiguous
+
+    def _ambiguous_rows(self):
+        """(spelling, rows) of every ambiguous spelling, re-read from the file
+        (only while a dump is made)."""
+        out = collections.defaultdict(list)
+        with open(os.path.join(self.tools, "lexicon", "ambiguous.tsv"), encoding="utf-8") as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if line.startswith("#") or len(parts) < 3 or not parts[1].split() or parts[0] == "spelling":
+                    continue
+                out[parts[0]].append((parts[1].split()[0], parts[2]))
+        return out.items()
 
     def bases(self, spelling):
         """The mnemonics of the readings espeak may have said for an ambiguous

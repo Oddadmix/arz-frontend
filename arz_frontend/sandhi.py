@@ -173,7 +173,10 @@ def construct_state(units, lex=None):
         else:
             ok = False
         if ok:
-            u.ipa[-1] = last[:-1] + "it"
+            # -it; -et after ħ / ʕ or an emphatic, as the voice writes the
+            # possessed form (جامعتي ɡamʕeti, شنطتي ʃɑnteti, شركتنا ʃirkitna)
+            low = re.search(r"[ħʕ][aɑ]$", last) or re.search("[صضطظ][ةه]$", w)
+            u.ipa[-1] = last[:-1] + ("et" if low else "it")
 
 
 # written numerals 3-10, long and short (construct) forms

@@ -315,7 +315,8 @@ class EgyptianG2P:
             if t.inti:
                 ipa = gender.fem_inta(ipa)
             if j["k"] and not done_k:
-                ipa = gender.fem_k(ipa)
+                # an emphatic right before the ك lowers the i too (v4 spread)
+                ipa = gender.fem_k(ipa, lowered=bool(re.search("[صضطظ]كش?$", w)))
             u.ipa = [ipa]
 
     def _finish(self, analysis, raw_text):

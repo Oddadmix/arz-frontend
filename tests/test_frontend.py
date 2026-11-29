@@ -652,15 +652,15 @@ class TestSandhi(PinCase):
         self.check([
             ("شوية ملح", "ʃwˈajjit mˈalħ"),
             ("خدمة العملاء", "xˈidmit ʔilʕomalˈaːʔ"),
-            ("جامعة القاهرة", "ɡˈamʕit ʔilqaːhˈira"),
+            ("جامعة القاهرة", "ɡˈamʕet ʔilqaːhˈira"),   # -et after ʕ (v4: جامعتك ɡamʕetak)
             ("مدينة نصر", "madˈiːnit nˈɑsr"),
             ("كوباية الشاي", "kubbˈaːjit ʔiʃʃˈaːj"),
             # round 2: kin / possessed partners, collocations, numbers, containers
             ("عربية بابا", "ʕarabˈijjit bˈaːba"),
             ("شقة أخويا", "ʃˈaʔʔit ʔaxˈuːja"),
-            ("أوضة نوم", "ʔˈoːdit nˈoːm"),
+            ("أوضة نوم", "ʔˈoːdet nˈoːm"),                 # -et after ض
             ("علبة مناديل", "ʕˈolbit manadˈiːl"),
-            ("صفحة 5", "sˈɑfħit xˈamsa"),
+            ("صفحة 5", "sˈɑfħet xˈamsa"),
         ])
 
     def test_construct_not_before_adjective(self):
@@ -731,7 +731,7 @@ class TestGender(PinCase):
 
     def test_explicit_form_cue(self):
         self.check([
-            ("ربنا يخليكي ويحفظك", "rabbˈina jixallˈiːki wujeħfˈɑzik"),
+            ("ربنا يخليكي ويحفظك", "rabbˈina jixallˈiːki wujeħfˈɑzek"),
             ("خليكي معايا، عندك وقت؟", "xallˈiːki maʕˈaːja ʕˈandik wˈaʔt"),
         ])
 

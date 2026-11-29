@@ -221,7 +221,8 @@ class EgyptianG2P:
         for u, t, (w, raw, ipa, _) in zip(units, targets, seq):
             if ipa is None:
                 continue
-            k_f = (addressee == "f" and not raw.endswith("كَ") or raw.endswith("كِ")) and gender.is_k_suffix(w)
+            k_f = (addressee == "f" and not raw.endswith("كَ") and not gender.k_gender_written(w, lex)
+                   or raw.endswith("كِ")) and gender.is_k_suffix(w)
             if t.person or k_f or t.inti:
                 jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": None, "host": None,
                              "addr": addressee})

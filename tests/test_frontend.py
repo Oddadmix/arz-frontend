@@ -938,6 +938,18 @@ class TestContext(PinCase):
         self.assertEqual(self.target_ipa("مامتي، لما رجعت من الشغل، نامت", "رجعت"), "riɡʕet")
         self.assertEqual(self.target_ipa("يا مريم، نفسك في إيه؟", "نفسك"), "nafsik")
 
+    def test_long_vowel_k_written_masculine(self):
+        # a feminine participle + -aːk and a plural verb + -uːk spell their 2fs
+        # with ـكي: عايزاك / شافوك stay masculine even for a feminine addressee
+        g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="f")
+        for w in ("عايزاك", "شايفاك", "مستنياك", "شافوك", "بيحبوك"):
+            with self.subTest(w=w):
+                self.assertEqual(g(w), g2p()(w))
+        # the host's own long vowel is spelled ـك in both genders
+        for w, want in (("عليك", "ʕalˈeːki"), ("أبوك", "ʔabˈuːki"), ("معاك", "maʕˈaːki")):
+            with self.subTest(w=w):
+                self.assertEqual(g(w), want)
+
     def test_malak(self):
         self.assertEqual(self.target_ipa("إنت تعبان؟ مالك", "مالك"), "maːlak")
         self.assertEqual(self.target_ipa("مالك يا نهى؟", "مالك"), "maːlik")

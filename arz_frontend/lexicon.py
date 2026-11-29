@@ -172,9 +172,16 @@ class Lexicon:
         self.ambiguous = frozenset()
         self.tags = {}              # spelling -> bitmask true in all its readings
         self.adjectives = frozenset()   # masculine adjective / participle lemmas
+        self.verbs = frozenset()        # verb lemmas (3ms perfect spellings, verbs.tsv)
         self.source = "none"
         if tools_dir and os.environ.get("ARZ_LEXICON", "").lower() not in ("off", "0", "no"):
             self._load_ambiguous(os.path.join(tools_dir, "lexicon", "ambiguous.tsv"))
+            try:
+                with open(os.path.join(tools_dir, "lexicon", "verbs.tsv"), encoding="utf-8") as f:
+                    self.verbs = frozenset(l.split("\t", 1)[0].strip() for l in f
+                                           if "\t" in l and not l.startswith("#"))
+            except OSError:
+                pass
             self._load_dump()
 
     # ── ambiguous.tsv ───────────────────────────────────────────────────────

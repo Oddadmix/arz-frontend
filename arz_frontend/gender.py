@@ -127,7 +127,7 @@ FEM_FORMS = frozenset("""
 حسيتي قريتي كتبتي لبستي دخلتي خرجتي رجعتي نزلتي طلعتي قعدتي صحيتي ناديتي اخترتي
 تعالي اسمعي شوفي استني اقعدي بصي خدي هاتي اشربي نامي قومي اتفضلي ادخلي اطلعي
 انزلي اعملي متخافيش ماتخافيش متقلقيش ماتقلقيش متزعليش ماتزعليش اتكلمي ابعتي
-عايزاك عاوزاك بتحبيني بتعملي هتعملي تعملي بتقولي هتقولي بتروحي هتروحي تروحي هتيجي
+عايزاكي عاوزاكي بتحبيني بتعملي هتعملي تعملي بتقولي هتقولي بتروحي هتروحي تروحي هتيجي
 بتيجي تقدري هتقدري بتقدري تحبي بتحبي اكتبي اقري اقفلي افتحي ارجعي اصبري
 استنيني سيبيني كلميني قوليلي ابعتيلي فاكراني متنسيش ماتنسيش
 متتأخريش ماتتأخريش متعمليش ماتعمليش اتأكدي جربي حاولي ركزي اهدي روقي ارتاحي
@@ -275,6 +275,33 @@ def is_k_suffix(word: str) -> bool:
     if len(cand) >= 3 and cand != w and cand in (_K_NOUNS | _K_STEM_LEX):
         return False
     return len(w) >= 3
+
+
+def k_gender_written(word: str, lex=None) -> bool:
+    """True when a ك after a long vowel is written for the masculine: the
+    long vowel is the host's own suffix, and the feminine object would be
+    spelled ـكي -- a feminine participle + -aːk (عايزاك ʕajzaːk, 2fs
+    عايزاكي) or a plural verb + -uːk (شافوك, بيحبوك; 2fs شافوكي). Those are
+    never rewritten to -ki. A long vowel of the host itself (عليك, ليك, معاك,
+    أبوك, يخليك, عصاك) is spelled ـك in both genders and stays a cue target."""
+    from .lexicon import ADJF
+    w = word[:-1] if word.endswith("كش") else word
+    if w.endswith("اك") and len(w) > 4:
+        stem = w[:-2]
+        for host in (stem + "ة", stem + "ه"):
+            if _lex_tag(lex, host) & ADJF or FEM_ADJ_RE.match(host) or host in _FEM_STATES:
+                return True
+    if w.endswith("وك") and len(w) > 4:
+        host = w[:-1]
+        if re.match(r"^(?:و|ف)?(?:ب|ه|ح|م|ما)?[يتن][\u0621-\u064A]{2,}و$", host):
+            return True             # بيحبوك, هيشوفوك, تقولوك
+        if verb_person(host + "ا", lex) == "pl" or _lex_tag(lex, host + "ا") & 1023:
+            return True             # شافوك, قالوك (شافوا, قالوا)
+        if lex is not None and lex.is_ambiguous(host + "ا"):
+            return True
+        if lex is not None and host[:-1] in lex.verbs:   # شاف -> شافوك is شافوا + ك
+            return True
+    return False
 
 
 _T_SHAPE = re.compile(r"[" + V + r"][^" + V + r"ː]t$")

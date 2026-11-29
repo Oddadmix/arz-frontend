@@ -46,18 +46,49 @@ elision="host"|"previous"|"off", construct=True, epenthesis=False, strict=None)`
 * **Article elision** after a vowel-final word (the speaker elides 81%):
   `في البيت` -> `fˈi lbˈeːt`. The article consonant stays on its host by
   default (the vowel-final word keeps its own form); `elision="previous"`
-  gives arz_g2p's `fˈil bˈeːt`.
-* **ة construct state** before a definite noun, a place/person name, or after
-  a measure noun: `خدمة العملاء` -> `xˈidmit ʔilʕamlˈaːʔ`, `شوية ملح` ->
-  `ʃwˈajjit mˈalħ`. Conservative: not after an elative/quantifier, not on
-  adverbs and adjectives, not before a prepositional phrase.
+  gives arz_g2p's `fˈil bˈeːt`. The v4 article before ص ض ط ظ is ʔe-
+  (`في الصبح` -> `fˈi ssˈobħ`). Never across a pause.
+* **ة construct state** before a definite noun, a place/person name, a kin
+  or possessed noun (`عربية بابا`, `شقة أخويا`), a fixed partner (`أوضة نوم`),
+  a number after سنة / صفحة ..., or after a measure / container noun:
+  `خدمة العملاء` -> `xˈidmit ʔilʕomalˈaːʔ`, `شوية ملح` -> `ʃwˈajjit mˈalħ`;
+  -et after ħ / ʕ / an emphatic, as the voice writes it (`جامعة القاهرة`
+  `ɡˈamʕet`). Never before an adjective (`كمية كبيرة`, `عربية حمرا`), a
+  pronoun, a pause; not after an elative/quantifier, not on adverbs.
+* **Written numerals**: `خمسمية` xumsumijja, `تلاتة أيام` talat tijjaːm; the
+  MSA future `سيتم` sajatimm, `ستتوقف` satatwaqqaf.
 * **CC#C epenthesis** (`كل حاجة` -> `kˈulli ħˈaːɡa`) is off by default: the
   data audit measured it in only ~6% of the speaker's tokens.
-* **Context gender.** With `addressee="auto"` the feminine reading is chosen
-  when the sentence cues it (إنتي; يا + a feminine noun or female name;
-  إنت + a feminine adjective; an explicit 2fs form; a kasra on ـكِ / ـتِ),
-  masculine otherwise. 3fs `-it` on a ت-final perfect needs a feminine subject
-  right before it (هي, a female name, a ة-noun): `هي عملت` -> `hˈijja ʕˈamalit`.
+* **Context gender** (egy-v2 round 2, `gender.plan` over a whole sentence).
+  The addressee is feminine when the text cues it: إنتي; يا + a female name
+  (~500) or a feminine noun; a name before a comma; a feminine adjective or
+  participle with no other subject (إنت تعبانة, شكلك مرهقة, عاملة إيه؟ -- full
+  weight in a question or after شكلك / لو / حضرتك, none before a 1s verb it
+  governs: مش عارفة أقولك is the speaker); a 2fs form (عليكي, any 2fs verb of
+  the paradigm lexicon that is not also a masculine spelling); a kasra on
+  ـكِ / ـتِ. Masculine cues count against it; masculine is the default.
+  The person of a ت-perfect (also with a clitic: katabitli, mafhimitʃ) comes
+  from a vowel on the ت, the subject before it (pronoun; a feminine noun or
+  name opening its clause; N دي; the head of a construct, مرات خالي; N اللي
+  ...), a feminine animate subject after it (اتصلت البنت) or any feminine
+  noun after an intransitive verb (حصلت مشكلة), the next verb (قعدت تعيط 3fs,
+  قعدت أعيط 1s, or a later وقالتلي), the topic carried from the previous verb
+  or clause-opening noun, a feminine addressee. The reading itself is the
+  voice's: the paradigm lexicon's row for that person, of the lemma espeak
+  actually said (`lexicon.py`); the shape rules are the fallback.
+* **The voice's paradigm lexicon** (`lexicon.py`) is read from the CURRENT
+  espeak tree next to the build (`<root>/../tools-arz`): `ambiguous.tsv`
+  live, and the generator's candidates (`paradigms.generate()`, ~10 s) once
+  per change of its inputs, reduced to person / agreement tags and cached in
+  `~/.cache/arz_frontend/tags-<version>-<hash>.tsv.gz`. A reading goes to
+  espeak as `[[mnemonic]]` after `lexicon.spread` (the voice's emphasis
+  spread, which phoneme input does not get). `ARZ_LEXICON=off` disables it.
+  `lexdata.py` (regenerated from v4 by `tools/gen_lexdata.py`) is only the
+  fallback for the ك/ت word sets, which are read live from `words.tsv` too.
+* **Sentence context.** `process_phrases(phrases, text=sentence)` reads the
+  phrases of one sentence (as tiny_voca splits it at its pauses) with one
+  context: the addressee and the subject of a verb carry across the pauses
+  (يا سلمى، عملت إيه -> ʕamalti). `process_sentences` batches it.
 * **Latin** is transliterated into Egyptian phones (brand table, letter-by-
   letter acronyms, a fallback mapper); Arabic-script loans (كود, الواي فاي,
   اللابتوب ...) are read the same way.
@@ -187,8 +218,14 @@ as requiring retraining or a compatibility audit.
 ## Tests
 
 ```bash
-ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v3/build python -m unittest discover -s tests
+ARZ_ESPEAK_ROOT=/opt/projects/math-gsk8/espeak-ng-v4/build python -m unittest discover -s tests
 ```
+
+The v4 voice's conventions are pinned (و wu-, e/o next to ħ/ʕ, emphasis
+spread, q in learned words). `TestContext` runs my own dev sentences in
+`tests/dev/*.tsv` (context gender, 3fs) through `process_phrases`; their
+expected forms follow the voice's base readings, which move with the tree,
+so that gate is a rate (≤ 5% misses, each printed).
 
 Includes a 200-row wild-corpus test (Egyptian translation dataset, Arabic
 column) asserting zero unknown symbols and zero surviving digits through the

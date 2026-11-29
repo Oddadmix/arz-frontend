@@ -266,10 +266,10 @@ class TestPostprocess(unittest.TestCase):
 # ── numbers (module, no espeak) ─────────────────────────────────────────────
 class TestNumberWords(unittest.TestCase):
     def test_cardinals_match_espeak_style(self):
-        self.assertEqual(N.cardinal(21), ["waːħid", "wi", "ʕiʃriːn"])
-        self.assertEqual(N.cardinal(125), ["mijja", "wi", "xamsa", "wi", "ʕiʃriːn"])
+        self.assertEqual(N.cardinal(21), ["waːħid", "wu", "ʕiʃriːn"])
+        self.assertEqual(N.cardinal(125), ["mijja", "wu", "xamsa", "wu", "ʕiʃriːn"])
         self.assertEqual(N.cardinal(3000), ["talat", "talaːf"])
-        self.assertEqual(N.cardinal(1500000), ["maljoːn", "wi", "xumsumijja", "ʔalf"])
+        self.assertEqual(N.cardinal(1500000), ["maljoːn", "wu", "xumsumijja", "ʔalf"])
         self.assertEqual(N.cardinal(2000), ["ʔalfeːn"])
         self.assertEqual(N.cardinal(0), ["sefr"])
 
@@ -281,15 +281,15 @@ class TestNumberWords(unittest.TestCase):
         self.assertIsNone(N.construct(2))
 
     def test_clock(self):
-        self.assertEqual(N.clock(5, 5), ["xamsa", "wi", "xamsa"])
-        self.assertEqual(N.clock(2, 30), ["itneːn", "wi", "noss"])
+        self.assertEqual(N.clock(5, 5), ["xamsa", "wu", "xamsa"])
+        self.assertEqual(N.clock(2, 30), ["itneːn", "wu", "noss"])
         self.assertEqual(N.clock(2, 45), ["talaːta", "ʔilla", "rubʕ"])
         self.assertEqual(N.clock(11, 40), ["itnaːʃar", "ʔilla", "tilt"])
         self.assertEqual(N.clock(13, 0), ["waħda"])
-        self.assertEqual(N.clock(4, 7), ["ʔarbaʕa", "wi", "sabaʕ", "daʔaːjiʔ"])
+        self.assertEqual(N.clock(4, 7), ["ʔarbaʕa", "wu", "sabaʕ", "daʔaːjiʔ"])
 
     def test_decimal_and_fraction(self):
-        self.assertEqual(N.decimal("2", "5"), ["itneːn", "wi", "noss"])
+        self.assertEqual(N.decimal("2", "5"), ["itneːn", "wu", "noss"])
         self.assertEqual(N.decimal("0", "25"), ["rubʕ"])
         self.assertEqual(N.decimal("3", "14"), ["talaːta", "fɑːsel", "ʔarbaʕtaːʃar"])
         self.assertEqual(N.decimal("2", "05"), ["itneːn", "fɑːsel", "sefr", "xamsa"])
@@ -433,7 +433,7 @@ class TestNumbers(PinCase):
             ("100 جنيه", "mˈiːt ɡinˈeːh"),
             ("300 جنيه", "tultumˈiːt ɡinˈeːh"),
             ("200 جنيه", "mitˈeːn ɡinˈeːh"),
-            ("150 جنيه", "mˈijja wi xamsˈiːn ɡinˈeːh"),
+            ("150 جنيه", "mˈijja wu xamsˈiːn ɡinˈeːh"),
             ("5 أيام", "xˈamas tijjˈaːm"),
             ("10 دقايق", "ʕˈaʃar daʔˈaːjiʔ"),
             ("3 آلاف جنيه", "tˈalat talˈaːf ɡinˈeːh"),
@@ -443,16 +443,16 @@ class TestNumbers(PinCase):
 
     def test_times(self):
         self.check([
-            ("5:05", "xˈamsa wi xˈamsa"),
-            ("2:30", "ʔitnˈeːn wi nˈoss"),
-            ("2:15", "ʔitnˈeːn wi rˈubʕ"),
+            ("5:05", "xˈamsa wu xˈamsa"),
+            ("2:30", "ʔitnˈeːn wu nˈoss"),
+            ("2:15", "ʔitnˈeːn wu rˈubʕ"),
             ("2:45", "talˈaːta ʔˈilla rˈubʕ"),
             ("12:00", "ʔitnˈaːʃar"),
             ("الساعة 1", "ʔissˈaːʕa wˈaħda"),
-            ("7:30 م", "sˈabʕa wi nˈoss billˈeːl"),
-            ("7:30 ص", "sˈabʕa wi nˈoss ʔessˈobħ"),
+            ("7:30 م", "sˈabʕa wu nˈoss billˈeːl"),
+            ("7:30 ص", "sˈabʕa wu nˈoss ʔessˈobħ"),
             ("10am", "ʕˈaʃara ʔessˈobħ"),
-            ("7:30 pm", "sˈabʕa wi nˈoss billˈeːl"),
+            ("7:30 pm", "sˈabʕa wu nˈoss billˈeːl"),
             ("من 9 ص لـ 5 م", "mˈin tˈisʕa ʔessˈobħ lˈi xˈamsa ʔilʕˈɑsr"),
         ])
 
@@ -461,14 +461,14 @@ class TestNumbers(PinCase):
 
     def test_decimals_and_separators(self):
         self.check([
-            ("2.5", "ʔitnˈeːn wi nˈoss"),
-            ("1٫5", "wˈaːħid wi nˈoss"),
-            ("2,5", "ʔitnˈeːn wi nˈoss"),
+            ("2.5", "ʔitnˈeːn wu nˈoss"),
+            ("1٫5", "wˈaːħid wu nˈoss"),
+            ("2,5", "ʔitnˈeːn wu nˈoss"),
             ("0.5", "nˈoss"),
             ("3.14", "talˈaːta fˈɑːsel ʔarbaʕtˈaːʃar"),
-            ("1,500,000", "maljˈoːn wi xumsumˈijja ʔˈalf"),
-            ("1.500.000", "maljˈoːn wi xumsumˈijja ʔˈalf"),
-            ("1٬500", "ʔˈalf wi xumsumˈijja"),
+            ("1,500,000", "maljˈoːn wu xumsumˈijja ʔˈalf"),
+            ("1.500.000", "maljˈoːn wu xumsumˈijja ʔˈalf"),
+            ("1٬500", "ʔˈalf wu xumsumˈijja"),
         ])
 
     def test_percent(self):
@@ -476,17 +476,17 @@ class TestNumbers(PinCase):
             ("50%", "xamsˈiːn fˈi lmˈijja"),
             ("50٪", "xamsˈiːn fˈi lmˈijja"),
             ("٪50", "xamsˈiːn fˈi lmˈijja"),
-            ("2.5%", "ʔitnˈeːn wi nˈoss fˈi lmˈijja"),
+            ("2.5%", "ʔitnˈeːn wu nˈoss fˈi lmˈijja"),
         ])
 
     def test_ranges_scores_dates_fractions(self):
         self.check([
-            ("25-30", "xˈamsa wi ʕiʃrˈiːn litalatˈiːn"),
+            ("25-30", "xˈamsa wu ʕiʃrˈiːn litalatˈiːn"),
             ("4-1", "ʔarbˈaʕa wˈaːħid"),
-            ("17/9/2024", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wi ʔarbˈaʕa wi ʕiʃrˈiːn"),
-            ("2024-09-17", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wi ʔarbˈaʕa wi ʕiʃrˈiːn"),
+            ("17/9/2024", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wu ʔarbˈaʕa wu ʕiʃrˈiːn"),
+            ("2024-09-17", "sabaʕtˈaːʃar tˈisʕa ʔalfˈeːn wu ʔarbˈaʕa wu ʕiʃrˈiːn"),
             ("1/2", "nˈoss"), ("1/4", "rˈubʕ"), ("3/4", "tˈalat tirbˈaːʕ"),
-            ("1 1/2", "wˈaːħid wi nˈoss"),
+            ("1 1/2", "wˈaːħid wu nˈoss"),
         ])
 
     def test_digit_by_digit(self):

@@ -265,10 +265,11 @@ _INTEGER = re.compile(r"\d+")
 _NEXT_WORD = re.compile(rf"\s+([{AR}]{{2,}})(?![{AR}{HARAKAT}\d{SLOT}])")
 _PREV_WORD = re.compile(rf"([{AR}{HARAKAT}]+)\s*$")
 _T_PLURAL = {"أيام": "tijjaːm", "ايام": "tijjaːm", "إيام": "tijjaːm"}
-ARTICLE_IPA = {"ال": "ʔil", "بال": "bil", "لل": "lil", "وال": "wil", "فال": "fil",
-               "وبال": "wibil", "عال": "ʕal", "كال": "kal"}
-CLITIC_IPA = {"ب": "bi", "ل": "li", "و": "wi", "ف": "fa", "ك": "ka", "وب": "wibi",
-              "ول": "wili", "ع": "ʕa"}
+# و is wu- as the v4 voice says it (gen_rules CONJ_WAW: wulʔahli, wusahlan)
+ARTICLE_IPA = {"ال": "ʔil", "بال": "bil", "لل": "lil", "وال": "wul", "فال": "fil",
+               "وبال": "wubil", "عال": "ʕal", "كال": "kal"}
+CLITIC_IPA = {"ب": "bi", "ل": "li", "و": "wu", "ف": "fa", "ك": "ka", "وب": "wubi",
+              "ول": "wuli", "ع": "ʕa"}
 
 
 def glue(prefix_ipa, words):

@@ -36,7 +36,7 @@ CONSTRUCT_HUNDREDS = {1: "miːt", 2: "miteːn", 3: "tultumiːt", 4: "rubʕumiːt
                       5: "xumsumiːt", 6: "suttumiːt", 7: "subʕumiːt", 8: "tumnumiːt",
                       9: "tusʕumiːt"}
 DIGITS = ONES[:10]
-WA = "wi"
+WA = "wu"          # the conjunction و as the v4 voice says it (gen_rules CONJ_WAW)
 
 
 def _below_1000(n):

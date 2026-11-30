@@ -335,7 +335,8 @@ class TestPipeline(PinCase):
         self.assertNotIn("\n", ph)
 
     def test_hamza_forms(self):
-        self.assertEqual(g2p()("أإآ"), "ʔˈaʔaʔaː")
+        # (a final آ is the typed tanween since espeak 4607b397: شكرآ ʃukran)
+        self.assertEqual(g2p()("آإأ"), "ʔˈaːʔaʔ")
 
     def test_empty(self):
         self.assertEqual(g2p()(""), "")
@@ -779,7 +780,7 @@ class TestGender(PinCase):
         g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="f")
         self.check([("عندك حق", "ʕˈandik ħˈaʔʔ"), ("عليك", "ʕalˈeːki"), ("إنت فين؟", "ʔˈinti fˈeːn")], g=g)
         g = EgyptianG2P(espeak_root=ESPEAK_ROOT, addressee="m")
-        self.check([("يا مريم، نفسك في إيه؟", "jˈa mˈarjam nˈafsak fˈi ʔˈeːh")], g=g)
+        self.check([("يا مريم، نفسك في إيه؟", "jˈa mˈarjam nˈifsak fˈi ʔˈeːh")], g=g)
         # a per-call override
         self.assertEqual(g2p()("عندك حق", addressee="f"), "ʕˈandik ħˈaʔʔ")
 
@@ -934,6 +935,26 @@ class TestContext(PinCase):
             print("  context miss:", *b)
         self.assertLessEqual(len(bad), len(rows) // 20, bad)
 
+    def test_homograph_senses(self):
+        # one spelling, two Cairene readings, the sentence decides
+        # (tests/dev/homographs2.tsv: the expected reading is a substring of
+        # the target's IPA, the article / proclitic aside); a rate, as above
+        rows = _dev_rows("homographs2.tsv")
+        got = [self.target_ipa(r[0], r[1]) for r in rows]
+        bad = [(r[0], r[2], x) for r, x in zip(rows, got) if r[2] not in x]
+        for b in bad:
+            print("  homograph miss:", *b)
+        self.assertLessEqual(len(bad), len(rows) // 20, bad)
+
+    def test_homograph_spot_checks(self):
+        self.assertEqual(self.target_ipa("أنا نفسي أسافر", "نفسي"), "nifsi")
+        self.assertEqual(self.target_ipa("خلي بالك من نفسك", "نفسك"), "nafsak")
+        self.assertEqual(self.target_ipa("يا عمر تعالى", "عمر"), "ʕomar")
+        self.assertEqual(self.target_ipa("عمر ما حد قالي كده", "عمر"), "ʕomr")
+        self.assertEqual(self.target_ipa("فيه تلات فرق في المجموعة", "فرق"), "firaʔ")
+        self.assertEqual(self.target_ipa("فيه فرق كبير بينهم", "فرق"), "farʔ")
+        self.assertEqual(self.target_ipa("فكّر شوية", "فكّر"), "fakkar")      # a written shadda decides
+
     def test_third_feminine_from_lexicon(self):
         # the voice's paradigm rows give the 3fs reading, clitics included
         self.assertEqual(self.target_ipa("هي كتبتلي رسالة", "كتبتلي"), "katabitli")
@@ -949,7 +970,7 @@ class TestContext(PinCase):
     def test_phrases_share_context(self):
         self.assertEqual(self.target_ipa("يا سلمى، عملت إيه في الامتحان؟", "عملت"), "ʕamalti")
         self.assertEqual(self.target_ipa("مامتي، لما رجعت من الشغل، نامت", "رجعت"), "riɡʕet")
-        self.assertEqual(self.target_ipa("يا مريم، نفسك في إيه؟", "نفسك"), "nafsik")
+        self.assertEqual(self.target_ipa("يا مريم، نفسك في إيه؟", "نفسك"), "nifsik")   # نفسك في إيه: the wish, nifs-
 
     def test_long_vowel_k_written_masculine(self):
         # a feminine participle + -aːk and a plural verb + -uːk spell their 2fs
@@ -1165,7 +1186,7 @@ class TestLaughterAndElongation(PinCase):
             ("بجددددد", "biɡˈadd"), ("تماممممم", "tamˈaːm"), ("نعمممم", "nˈaʕam"),
             ("ممكككن", "mˈumkin"), ("جمممميل", "ɡamˈiːl"),
             # kept doubled: ل, ن (a stem nn + ني), a word-initial run, a two-letter interjection
-            ("اللللي", "ʔˈilli"), ("مجننني", "miɡˈanni"), ("مممممكن", "mˈumkin"), ("هممم", "hˈamm"),
+            ("اللللي", "ʔˈilli"), ("مجننني", "miɡannˈinni"), ("مممممكن", "mˈumkin"), ("هممم", "hˈamm"),
         ])
 
 

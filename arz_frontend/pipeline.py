@@ -25,7 +25,7 @@ import difflib
 import re
 from functools import lru_cache
 
-from . import gender, lexicon, sandhi
+from . import gender, homographs, lexicon, sandhi
 from .clean import clean_phonemes
 from .normalize import analyse, latin_mode, normalize_text
 from .phonemize import phonemize_words, resolve_espeak, verify_arz_voice
@@ -237,10 +237,13 @@ class EgyptianG2P:
                     seq.append((gender._bare(u.text), u.text, u.ipa[0] if ok else None, ci))
                     units.append(u)
                 ci += 1
-        for k, new in gender.word_senses(seq, lex).items():
-            if new and new != seq[k][2]:
-                units[k].ipa = [new]
-                seq[k] = (seq[k][0], seq[k][1], new, seq[k][3])
+        for senses in (gender.word_senses, homographs.senses):
+            for k, new in senses(seq, lex).items():
+                if new and new != seq[k][2]:
+                    units[k].ipa = [new]
+                    # a homograph read from its cues: no later form switch
+                    units[k].sense = senses is homographs.senses
+                    seq[k] = (seq[k][0], seq[k][1], new, seq[k][3])
         # مالك is maːlak "what's with you" (espeak: the name / owner maːlik),
         # except as the head of a construct (مالك الشقة)
         for k, (w, raw, ipa, c) in enumerate(seq):
@@ -262,7 +265,8 @@ class EgyptianG2P:
         # the article
         if lex is not None:
             for k, (w, raw, ipa, c) in enumerate(seq):
-                if not ipa or k == 0 or seq[k - 1][3] != c or seq[k - 1][0] not in _NOUN_BEFORE:
+                if not ipa or k == 0 or seq[k - 1][3] != c or seq[k - 1][0] not in _NOUN_BEFORE \
+                        or getattr(units[k], "sense", False):
                     continue
                 kind = lex.default_kind(w) if lex.is_ambiguous(w) or w in lex.shadda_only else None
                 if kind and kind[0] == "perf" and kind[1] == "3ms" and len(w) >= 3:
@@ -286,13 +290,14 @@ class EgyptianG2P:
                 continue
             k_f = (addressee == "f" and not raw.endswith("كَ") and not gender.k_gender_written(w, lex)
                    or raw.endswith("كِ")) and gender.is_k_suffix(w)
-            if t.form in ("formI", "passive") and lex is not None and not t.person:
+            sense = getattr(u, "sense", False)     # (no form switch after a homograph cue)
+            if t.form in ("formI", "passive") and lex is not None and not t.person and not sense:
                 mn = lex.class_alternative(w, t.form)
                 if mn:
                     jobs.append({"u": u, "w": w, "t": t, "k": k_f, "mn": mn, "host": None,
                                  "addr": addressee, "form": True, "k_done": False, "cls": True})
                     continue
-            if t.form and t.form not in ("formI", "passive") and lex is not None and not t.person:
+            if t.form and t.form not in ("formI", "passive") and lex is not None and not t.person and not sense:
                 persons = ("fs",) if addressee == "f" else ("ms",)
                 if t.form == "perf":
                     rows = lex.form_rows(w)

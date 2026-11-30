@@ -505,6 +505,23 @@ class TestNumbers(PinCase):
             ("اتصل على 19777", "ʔittˈɑsɑl ʕˈala wˈaːħid tˈisʕa sˈabʕa sˈabʕa sˈabʕa"),
             ("الكود 4821", "ʔilkˈoːd ʔarbˈaʕa tamˈanja ʔitnˈeːn wˈaːħid"),
         ])
+        # a phone number in groups, whatever the grouping, the separator or
+        # what is around it (after على, inside a sentence)
+        for t in ("0100 1 2 3 4567", "01 00 12 34 567", "0100.123.4567", "0 1 0 0 1 2 3 4 5 6 7",
+                  "010-0123-4567"):
+            with self.subTest(t=t):
+                self.assertEqual(g2p()(t), ph)
+        self.assertEqual(g2p()("كلمني على 0100 123 4567 بكرة"),
+                         "kallˈimni ʕˈala " + ph + " bˈukra")
+        # not a phone number: prices, counts, years, a list from 0, a decimal
+        self.check([
+            ("0 100", "sˈefr mˈijja"),
+            ("سعره 1 500 جنيه", "sˈeʕru wˈaːħid xumsumˈiːt ɡinˈeːh"),
+            ("بـ 0 100 200 300 جنيه", "bisˈefr mˈijja mitˈeːn tultumˈiːt ɡinˈeːh"),
+            ("النتيجة 0 0", "ʔinnatˈiːɡa sˈefr sˈefr"),
+            ("0.5 كيلو", "nˈoss kˈiːlu"),
+        ])
+        self.assertNotIn("sˈefr wˈaːħid", g2p()("سنة 2024 و 2025"))
         # a 14-digit national ID
         self.assertEqual(len(g2p()("29801011234567").split()), 14)
         # a round number stays a quantity

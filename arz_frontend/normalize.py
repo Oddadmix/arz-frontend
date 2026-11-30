@@ -285,6 +285,10 @@ _HOTLINE = re.compile(r"(?<![\d.,:/\uE0F0+])(19\d{3})(?![\d]|[.,:/\uE0F0]\d)")
 # a card number: 1234 5678 9012 3456 (not a run of years)
 _CARD = re.compile(r"(?<![\d.,])(\d{4}(?:[ -]\d{4}){3})(?![\d])")
 _PLUS_PHONE = re.compile(r"(?<![\d\w])\+\s?(\d[\d -]{6,}\d)(?![\d])")
+# a phone number written in groups (0100 123 4567, 0100 1 2 3 4567,
+# 0100.123.4567, 0 1 0 0 ...): a run of digit groups, one separator, that
+# starts with 0 and holds a phone's worth of digits (7+)
+_PHONE_RUN = re.compile(r"(?<![\d.,:/\-])(0\d{0,4}([ .\-])\d{1,8}(?:\2\d{1,8}){0,8})(?![\d]|[.,:/]\d)")
 _GROUPED = re.compile(r"(?<![\d.,:/\-])(0\d{1,4}(?:[ -]\d{2,8}){1,4})(?![\d]|[.,:/]\d)")
 _LEADING_ZERO = re.compile(r"(?<![\d.,:/\uE0F0])(0\d+)(?![\d]|[.,:/\uE0F0]\d)")
 _LONG = re.compile(r"(?<![\d.,:/\uE0F0])(\d{7,})(?![\d]|[.,:/\uE0F0]\d)")
@@ -403,6 +407,15 @@ def _numbers(text, slots):
     text = _DATE.sub(lambda m: _date(m, num), text)
     # phone numbers, IDs and codes: digit by digit
     text = _PLUS_PHONE.sub(lambda m: num(["zaːjid"] + N.digits(m.group(1)), m.group()), text)
+
+    def phone_run(m):
+        digits = re.sub(r"\D", "", m.group(1))
+        groups = m.group(1).split(m.group(2))
+        if len(digits) < 7 or m.group(2) == "." and len(groups) < 3 \
+                or groups[0] == "0" and any(len(g) > 1 for g in groups):
+            return m.group()            # 0 100, 0.5, 0 3 5 ... 11 13: not a phone number
+        return num(N.digits(digits), m.group(1))
+    text = _PHONE_RUN.sub(phone_run, text)
 
     def cue_sub(m):
         need = 3 if ("كود" in m.group(1) or "رمز" in m.group(1)) else 4
